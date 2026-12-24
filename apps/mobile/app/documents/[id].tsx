@@ -513,6 +513,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.16,
     shadowRadius: 22,
     shadowOffset: { width: 0, height: 10 },
+    elevation: 6,
   },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   recordHeroTop: {

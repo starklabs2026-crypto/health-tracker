@@ -19,7 +19,7 @@ import { getDocument, listDocuments, listReadings } from '../lib/api/endpoints';
 import { buildRecordsAssistantAnswer } from '../lib/assistant/recordsAssistant';
 import { useAuthStore } from '../lib/auth/authStore';
 import { useProfileStore } from '../lib/profile/profileStore';
-import { colors, spacing } from '../theme/tokens';
+import { colors, fonts, spacing } from '../theme/tokens';
 
 type ChatMessage = {
   id: string;
@@ -116,7 +116,7 @@ export function FloatingAssistant() {
 
       <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           keyboardVerticalOffset={0}
           style={[
             styles.panel,
@@ -222,6 +222,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.22,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
   },
   panel: {
     flex: 1,
@@ -239,7 +240,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 12,
     lineHeight: 16,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
@@ -247,7 +248,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 34,
     lineHeight: 39,
-    fontFamily: 'AvenirNext-Bold',
+    fontFamily: fonts.bold,
     fontWeight: '700',
   },
   close: {
@@ -279,14 +280,14 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 15,
     lineHeight: 21,
-    fontFamily: 'AvenirNext-Regular',
+    fontFamily: fonts.regular,
   },
-  userText: { color: '#FFFFFF', fontFamily: 'AvenirNext-Medium', fontWeight: '600' },
+  userText: { color: '#FFFFFF', fontFamily: fonts.medium, fontWeight: '600' },
   sourceLink: {
     color: colors.primary,
     fontSize: 13,
     lineHeight: 18,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '700',
     marginTop: 8,
   },
@@ -310,7 +311,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 15,
     lineHeight: 20,
-    fontFamily: 'AvenirNext-Regular',
+    fontFamily: fonts.regular,
   },
   send: {
     width: 42,
@@ -332,7 +333,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 14,
     lineHeight: 18,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '700',
   },
 });

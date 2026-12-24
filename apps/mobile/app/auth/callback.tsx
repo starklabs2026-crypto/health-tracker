@@ -1,7 +1,8 @@
 import { router, useGlobalSearchParams } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 
 import { Button, TextField } from '../../src/components/ui';
@@ -135,7 +136,11 @@ export default function AuthCallback() {
   }
 
   return (
-    <View style={styles.screen}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={styles.screen}
+    >
       <Text style={styles.title}>{phase === 'set-password' ? 'Set new password' : 'Password reset'}</Text>
       <Text style={styles.message}>{message}</Text>
       {phase === 'set-password' ? (
@@ -168,7 +173,8 @@ export default function AuthCallback() {
           />
         </>
       ) : null}
-    </View>
+    </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -183,6 +189,7 @@ function callbackUrlFromRoute(params: object): string | null {
 }
 
 const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
   screen: {
     flex: 1,
     backgroundColor: colors.background,

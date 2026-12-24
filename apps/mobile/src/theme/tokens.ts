@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 export const colors = {
   primary: '#168DFF',
   primaryDark: '#0B5CAD',
@@ -32,3 +34,25 @@ export const colors = {
 export const radius = { card: 26, hero: 30, input: 24, pill: 999 } as const;
 export const spacing = { xs: 4, sm: 10, md: 16, lg: 24, xl: 34 } as const;
 export const tapTarget = 44;
+
+export const fonts = {
+  regular: Platform.select({
+    ios: 'AvenirNext-Regular',
+    android: 'sans-serif',
+    default: 'AvenirNext-Regular',
+  }) as string,
+  medium: Platform.select({
+    ios: 'AvenirNext-Medium',
+    android: 'sans-serif-medium',
+    default: 'AvenirNext-Medium',
+  }) as string,
+  bold: Platform.select({
+    ios: 'AvenirNext-Bold',
+    android: 'sans-serif-medium',
+    default: 'AvenirNext-Bold',
+  }) as string,
+};
+
+export function raisedShadow(elevation: number) {
+  return Platform.OS === 'android' ? { elevation } : {};
+}

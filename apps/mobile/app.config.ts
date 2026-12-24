@@ -3,9 +3,9 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 import identity from './release-identity.json';
 
 /**
- * Account-specific Apple, Expo, and Google identifiers come only from
- * release-identity.json. Fill the YOUR_* / com.ORG placeholders before an
- * organization App Store build. Do not put a real team id or bundle id here.
+ * Account-specific Apple, Expo, Google, and Android identifiers come only from
+ * release-identity.json. Confirm the Android package before the first Play
+ * Console upload; package names cannot be changed later.
  */
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -44,12 +44,36 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: identity.androidPackage,
+    versionCode: identity.androidVersionCode,
+    allowBackup: false,
+    softwareKeyboardLayoutMode: 'resize',
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#F4F7FA',
     },
     blockedPermissions: ['android.permission.RECORD_AUDIO'],
-    permissions: ['android.permission.USE_BIOMETRIC', 'android.permission.USE_FINGERPRINT'],
+    permissions: [
+      'android.permission.CAMERA',
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.USE_BIOMETRIC',
+      'android.permission.USE_FINGERPRINT',
+    ],
+    intentFilters: [
+      {
+        action: 'VIEW',
+        autoVerify: false,
+        data: [
+          {
+            scheme: identity.urlScheme,
+            host: 'auth',
+            pathPrefix: '/callback',
+          },
+        ],
+        category: ['BROWSABLE', 'DEFAULT'],
+      },
+    ],
   },
   web: {
     bundler: 'metro',

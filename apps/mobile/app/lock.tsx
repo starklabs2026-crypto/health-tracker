@@ -1,7 +1,7 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { Button, CenteredScreen, LogoMark, typography } from '../src/components/healthfolio';
 import { useAuthStore } from '../src/lib/auth/authStore';
@@ -9,6 +9,7 @@ import { clearLocalAccountState } from '../src/lib/auth/localAccountState';
 import { signOut } from '../src/lib/auth/session';
 import { useUploadQueueStore } from '../src/lib/uploads/uploadQueueStore';
 import { hasAppProfile } from '../src/lib/supabase/auth';
+import { biometricUnlockCopy } from '../src/lib/auth/platformAuth';
 import { colors, spacing } from '../src/theme/tokens';
 
 // Biometric unlock gate (playbook §1.2.3). Runs on launch (when tokens exist)
@@ -61,7 +62,7 @@ export default function LockScreen() {
             {failed ? 'Unlock failed' : 'Unlock HealthFolio'}
           </Text>
           <Text style={styles.subtitle}>
-            {failed ? 'Try again or sign out.' : 'Use Face ID or Touch ID to continue.'}
+            {failed ? 'Try again or sign out.' : biometricUnlockCopy(Platform.OS)}
           </Text>
         </View>
         {!failed ? <ActivityIndicator color={colors.primary} /> : null}

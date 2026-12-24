@@ -10,6 +10,10 @@
       "distribution": "internal",
       "ios": {
         "simulator": true
+      },
+      "android": {
+        "buildType": "apk",
+        "gradleCommand": ":app:assembleDebug"
       }
     },
     "screenshots": {
@@ -24,6 +28,9 @@
     "preview": {
       "environment": "preview",
       "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
       "ios": {
         "simulator": false
       }
@@ -34,6 +41,9 @@
       "env": {
         "APP_ENV": "production"
       },
+      "android": {
+        "buildType": "app-bundle"
+      },
       "ios": {
         "image": "latest"
       }
@@ -43,6 +53,9 @@
     "production": {
       "ios": {
         "ascAppId": "6832929860"
+      },
+      "android": {
+        "track": "internal"
       }
     }
   }

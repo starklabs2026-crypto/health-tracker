@@ -4,7 +4,7 @@ import { BloodGroup, Sex, UnitsPreference } from '@medical-tracker/shared-types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Clipboard, Linking, Modal, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Clipboard, Linking, Modal, Platform, StyleSheet, Switch, Text, View } from 'react-native';
 
 import {
   AppScroll,
@@ -460,44 +460,61 @@ export default function Profile() {
           </View>
           <Button label="Save" loading={mutation.isPending} onPress={saveProfile} />
           <Button label="Cancel" variant="secondary" onPress={() => setEditing(false)} />
-          <Modal
-            visible={showDobPicker}
-            animationType="slide"
-            transparent
-            onRequestClose={() => setShowDobPicker(false)}
-          >
-            <View style={styles.modalBackdrop}>
-              <View style={styles.dateSheet}>
-                <Text style={styles.sheetTitle}>Date of birth</Text>
-                <DateTimePicker
-                  value={draftDob}
-                  mode="date"
-                  display="spinner"
-                  maximumDate={new Date()}
-                  minimumDate={new Date(1900, 0, 1)}
-                  onChange={(_, selectedDate) => {
-                    if (selectedDate) setDraftDob(selectedDate);
-                  }}
-                />
-                <View style={styles.sheetActions}>
-                  <Button
-                    label="Cancel"
-                    variant="secondary"
-                    onPress={() => setShowDobPicker(false)}
-                    style={styles.sheetButton}
-                  />
-                  <Button
-                    label="Done"
-                    onPress={() => {
-                      setDob(draftDob);
-                      setShowDobPicker(false);
+          {Platform.OS === 'android' && showDobPicker ? (
+            <DateTimePicker
+              value={draftDob}
+              mode="date"
+              display="default"
+              maximumDate={new Date()}
+              minimumDate={new Date(1900, 0, 1)}
+              onChange={(event, selectedDate) => {
+                setShowDobPicker(false);
+                if (event.type === 'set' && selectedDate) {
+                  setDraftDob(selectedDate);
+                  setDob(selectedDate);
+                }
+              }}
+            />
+          ) : (
+            <Modal
+              visible={showDobPicker}
+              animationType="slide"
+              transparent
+              onRequestClose={() => setShowDobPicker(false)}
+            >
+              <View style={styles.modalBackdrop}>
+                <View style={styles.dateSheet}>
+                  <Text style={styles.sheetTitle}>Date of birth</Text>
+                  <DateTimePicker
+                    value={draftDob}
+                    mode="date"
+                    display="spinner"
+                    maximumDate={new Date()}
+                    minimumDate={new Date(1900, 0, 1)}
+                    onChange={(_, selectedDate) => {
+                      if (selectedDate) setDraftDob(selectedDate);
                     }}
-                    style={styles.sheetButton}
                   />
+                  <View style={styles.sheetActions}>
+                    <Button
+                      label="Cancel"
+                      variant="secondary"
+                      onPress={() => setShowDobPicker(false)}
+                      style={styles.sheetButton}
+                    />
+                    <Button
+                      label="Done"
+                      onPress={() => {
+                        setDob(draftDob);
+                        setShowDobPicker(false);
+                      }}
+                      style={styles.sheetButton}
+                    />
+                  </View>
                 </View>
               </View>
-            </View>
-          </Modal>
+            </Modal>
+          )}
         </AppScroll>
       </Modal>
 

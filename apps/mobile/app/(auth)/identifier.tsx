@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { z } from 'zod';
 
 import {
@@ -25,6 +25,7 @@ import {
   passwordResetRemaining,
 } from '../../src/lib/supabase/authRedirect';
 import { colors } from '../../src/theme/tokens';
+import { isAppleSignInOffered, socialSignInCaption } from '../../src/lib/auth/platformAuth';
 
 const emailSchema = z.string().email();
 const passwordSchema = z.string().min(8, 'Password must be at least 8 characters');
@@ -104,6 +105,7 @@ export default function Identifier() {
   const resetRemaining = passwordResetRemaining(resetAvailableAt, now);
   const authAttemptRef = useRef(0);
   const isLoading = loadingProvider !== null;
+  const showAppleSignIn = isAppleSignInOffered(Platform.OS);
 
   useEffect(() => {
     if (resetRemaining <= 0) return;
@@ -217,9 +219,7 @@ export default function Identifier() {
       <View style={styles.header}>
         <BrandLockup logoSize={44} textStyle={styles.brandText} />
         <Text style={styles.caption}>
-          {isSignup
-            ? 'Start with email, Apple, or Google.'
-            : 'Sign in with email, Apple, or Google.'}
+          {socialSignInCaption(Platform.OS, isSignup ? 'signup' : 'signin')}
         </Text>
       </View>
 
@@ -268,14 +268,16 @@ export default function Identifier() {
         loading={loadingProvider === 'email'}
         disabled={isLoading && loadingProvider !== 'email'}
       />
-      <Button
-        label="Continue with Apple"
-        variant="dark"
-        left={<AppleMark />}
-        onPress={() => void submitApple()}
-        loading={loadingProvider === 'apple'}
-        disabled={isLoading && loadingProvider !== 'apple'}
-      />
+      {showAppleSignIn ? (
+        <Button
+          label="Continue with Apple"
+          variant="dark"
+          left={<AppleMark />}
+          onPress={() => void submitApple()}
+          loading={loadingProvider === 'apple'}
+          disabled={isLoading && loadingProvider !== 'apple'}
+        />
+      ) : null}
       <Button
         label="Continue with Google"
         variant="secondary"
