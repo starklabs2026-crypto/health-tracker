@@ -40,6 +40,12 @@
 			</array>
 		</dict>
 	</array>
+	<key>HealthFolioSentryDSN</key>
+	<string>$(HEALTHFOLIO_SENTRY_DSN)</string>
+	<key>HealthFolioPostHogKey</key>
+	<string>$(HEALTHFOLIO_POSTHOG_KEY)</string>
+	<key>HealthFolioPostHogHost</key>
+	<string>$(HEALTHFOLIO_POSTHOG_HOST)</string>
 	<key>HealthFolioGoogleIosClientId</key>
 	<string>326783637021-rudet3065p0a78ffq9i3q6tvvjd97mo4.apps.googleusercontent.com</string>
 	<key>HealthFolioGoogleWebClientId</key>

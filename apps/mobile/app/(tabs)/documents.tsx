@@ -7,7 +7,7 @@ import {
 } from '@medical-tracker/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -24,6 +24,8 @@ import {
   TopBar,
 } from '../../src/components/healthfolio';
 import { listDocuments, listFamilyMembers } from '../../src/lib/api/endpoints';
+import { documentMatchesQuery, documentSearchText } from '../../src/lib/documentSearch';
+import { trackEvent } from '../../src/lib/telemetry';
 import { useProfileStore } from '../../src/lib/profile/profileStore';
 import { colors, spacing } from '../../src/theme/tokens';
 
@@ -92,17 +94,12 @@ function matchesCategory(docType: DocType, filter: CategoryFilter): boolean {
 }
 
 function toSearchableText(item: DocumentSummary): string {
-  return [
+  return documentSearchText(
+    item,
     documentTitle(item),
-    DOC_TYPE_LABELS[item.docType as DocType] ?? item.docType,
-    item.labName ?? '',
-    item.notes ?? '',
-    item.sourceDate,
-    new Date(item.sourceDate).toLocaleDateString(),
     STATUS_LABELS[item.ocrStatus as OcrStatus] ?? item.ocrStatus,
-  ]
-    .join(' ')
-    .toLowerCase();
+    DOC_TYPE_LABELS[item.docType as DocType] ?? item.docType,
+  );
 }
 
 function forwardedFilename(notes?: string | null): string | null {
@@ -203,9 +200,13 @@ export default function DocumentsScreen() {
       if (!matchesFilter(item.ocrStatus as OcrStatus, filter)) return false;
       if (!matchesCategory(item.docType as DocType, category)) return false;
       if (!normalizedQuery) return true;
-      return toSearchableText(item).includes(normalizedQuery);
+      return documentMatchesQuery(toSearchableText(item), normalizedQuery);
     });
   }, [category, docs, filter, query]);
+
+  useEffect(() => {
+    if (query.trim()) trackEvent('search_used', { screen: 'records' });
+  }, [query]);
 
   return (
     <AppScroll

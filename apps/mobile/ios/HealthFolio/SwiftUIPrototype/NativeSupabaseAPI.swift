@@ -789,6 +789,51 @@ actor NativeSupabaseAPI {
         return try decoder.decode(ManagedProfileMergeResult.self, from: data)
     }
 
+    func createManagedProfile(name: String, dateOfBirth: Date?, sex: String?) async throws -> String {
+        let session = try await authenticatedSession()
+        var body: [String: Any] = [
+            "p_name": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "p_units_preference": "metric",
+            "p_residency_region": "US"
+        ]
+        if let dateOfBirth {
+            body["p_dob"] = ISO8601DateFormatter().string(from: dateOfBirth)
+        } else {
+            body["p_dob"] = NSNull()
+        }
+        if let sex, let backendSex = HealthFolioProfile.backendSex(for: sex) {
+            body["p_sex"] = backendSex
+        } else {
+            body["p_sex"] = NSNull()
+        }
+        let data = try await request(
+            path: "/rest/v1/rpc/create_managed_profile",
+            method: "POST",
+            session: session,
+            body: body
+        )
+        if let profileId = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\" \n")) ,
+           !profileId.isEmpty {
+            return profileId
+        }
+        throw NativeSupabaseError.backend("HealthFolio could not add this profile. Please try again.")
+    }
+
+    func deleteManagedProfile(linkId: String) async throws {
+        let session = try await authenticatedSession()
+        _ = try await request(
+            path: "/rest/v1/FamilyLink",
+            method: "PATCH",
+            session: session,
+            queryItems: [URLQueryItem(name: "id", value: "eq.\(linkId)")],
+            body: [
+                "status": "revoked",
+                "revokedAt": ISO8601DateFormatter().string(from: Date())
+            ]
+        )
+    }
+
     func updateProfile(
         _ profile: HealthFolioProfile,
         name: String,
@@ -1910,14 +1955,7 @@ actor NativeSupabaseAPI {
     }
 
     private func kind(for docType: String) -> HealthRecordKind {
-        switch docType {
-        case "lab_report": .labReport
-        case "prescription": .prescription
-        case "imaging_report": .imagingReport
-        case "discharge_summary": .dischargeSummary
-        case "vaccination_record": .vaccinationRecord
-        default: .other
-        }
+        HealthRecordKind.fromDocumentType(docType)
     }
 
     private func docType(for kind: HealthRecordKind) -> String {

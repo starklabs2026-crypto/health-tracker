@@ -40,6 +40,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       ITSAppUsesNonExemptEncryption: false,
       HealthFolioGoogleIosClientId: identity.googleIosClientId,
       HealthFolioGoogleWebClientId: identity.googleWebClientId,
+      HealthFolioSentryDSN: process.env.EXPO_PUBLIC_SENTRY_DSN ?? '',
+      HealthFolioPostHogKey: process.env.EXPO_PUBLIC_POSTHOG_KEY ?? '',
+      HealthFolioPostHogHost: process.env.EXPO_PUBLIC_POSTHOG_HOST ?? 'https://us.i.posthog.com',
     },
   },
   android: {

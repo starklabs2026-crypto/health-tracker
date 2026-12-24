@@ -391,6 +391,7 @@ final class HealthFolioAppModel: ObservableObject {
             let snapshot = try await supabase.loadDashboard(activeProfileId: activeProfileId)
             guard dashboardGeneration == generation else { return }
             try await finishAuthenticatedFlow(snapshot, acceptedConsentSource: nil)
+            HealthFolioTelemetry.identify(userId: snapshot.signedInProfile.id)
         } catch {
             guard dashboardGeneration == generation, !isCancelledRequest(error) else { return }
             if isAccountDeletionPending, accountDeletionMayHaveCompleted(error) {
@@ -577,6 +578,7 @@ final class HealthFolioAppModel: ObservableObject {
 
     func signOut() async {
         await discardLocalAccountData()
+        HealthFolioTelemetry.identify(userId: nil)
         resetSignedOutState(message: "Signed out.")
         hasBootstrapped = true
         await supabase.signOut()
@@ -856,6 +858,60 @@ final class HealthFolioAppModel: ObservableObject {
         }
     }
 
+    func addManagedProfile(name: String, dateOfBirth: Date?, sex: String?) async -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSignedIn else {
+            sessionMessage = "Sign in before adding a profile."
+            return false
+        }
+        guard !trimmed.isEmpty else {
+            sessionMessage = "Enter a name for the new profile."
+            return false
+        }
+        do {
+            let profileId = try await supabase.createManagedProfile(
+                name: trimmed,
+                dateOfBirth: dateOfBirth,
+                sex: sex
+            )
+            HealthFolioTelemetry.capture("profile_added")
+            await loadLiveData()
+            if let created = availableProfiles.first(where: { $0.id == profileId }) {
+                await selectProfile(created)
+            }
+            sessionMessage = "\(trimmed) was added."
+            return true
+        } catch {
+            sessionMessage = friendlySessionMessage(error)
+            return false
+        }
+    }
+
+    func deleteManagedProfile(_ selected: HealthFolioProfile) async -> Bool {
+        guard isSignedIn else {
+            sessionMessage = "Sign in before deleting a profile."
+            return false
+        }
+        guard !selected.isPrimary, let linkId = selected.familyLinkId else {
+            sessionMessage = "The main profile cannot be deleted here."
+            return false
+        }
+        do {
+            try await supabase.deleteManagedProfile(linkId: linkId)
+            HealthFolioTelemetry.capture("profile_deleted")
+            if profile.id == selected.id, let primary = availableProfiles.first(where: \.isPrimary) ?? signedInProfile {
+                await selectProfile(primary)
+            } else {
+                await loadLiveData()
+            }
+            sessionMessage = "\(selected.displayName) was deleted."
+            return true
+        } catch {
+            sessionMessage = friendlySessionMessage(error)
+            return false
+        }
+    }
+
     func mergeProfile(_ source: HealthFolioProfile, into target: HealthFolioProfile) async -> Bool {
         guard isSignedIn else {
             sessionMessage = "Sign in before resolving profile duplicates."
@@ -942,10 +998,19 @@ final class HealthFolioAppModel: ObservableObject {
         status: NativeRecordStatus
     ) -> [HealthRecord] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return records.filter { record in
+        return scopedRecords.filter { record in
             let categoryMatches = category == .all || record.category == category
             let statusMatches = status == .all || record.status == status
-            let searchMatches = trimmed.isEmpty || searchableText(for: record).localizedStandardContains(trimmed)
+            let searchMatches = HealthFolioRecordSearch.matches(
+                query: trimmed,
+                title: record.title,
+                subtitle: record.subtitle,
+                category: record.category,
+                statusLabel: record.status.label,
+                fileName: record.fileName,
+                notes: record.notes,
+                metricNames: record.metrics.map(\.name)
+            )
             return categoryMatches && statusMatches && searchMatches
         }
     }
@@ -1284,6 +1349,7 @@ final class HealthFolioAppModel: ObservableObject {
         assistantMessages.append(AssistantMessage(role: .user, text: boundedQuestion))
         persistAssistantMessages()
         isAssistantThinking = true
+        HealthFolioTelemetry.capture("assistant_message_sent")
         let questionProfileKey = assistantHistoryProfileKey
         let targetProfileId = activeProfileId ?? profile.id
 
@@ -1445,6 +1511,7 @@ final class HealthFolioAppModel: ObservableObject {
         let generation = dashboardGeneration
         let previousConsent = consentStatus
         let sameAccount = signedInProfile?.id == snapshot.signedInProfile.id
+        HealthFolioTelemetry.identify(userId: snapshot.signedInProfile.id)
         do {
             if let acceptedConsentSource {
                 let recordedConsent = try await supabase.recordCurrentConsent(
@@ -1765,6 +1832,9 @@ final class HealthFolioAppModel: ObservableObject {
         activeUploadIDs.insert(uploadId)
         Task {
             await processUpload(uploadId)
+            if uploads.first(where: { $0.id == uploadId })?.status == .analyzed {
+                HealthFolioTelemetry.capture("document_uploaded")
+            }
             finishUploadSlot(uploadId)
         }
     }
@@ -2368,18 +2438,6 @@ final class HealthFolioAppModel: ObservableObject {
             return fileName
         }
         return kind.fullLabel
-    }
-
-    private func searchableText(for record: HealthRecord) -> String {
-        [
-            record.title,
-            record.subtitle,
-            record.category.fullLabel,
-            record.status.label,
-            record.fileName,
-            record.notes,
-            record.metrics.map(\.name).joined(separator: " ")
-        ].joined(separator: " ")
     }
 
     private func statusRank(_ status: HealthMetric.Status) -> Int {

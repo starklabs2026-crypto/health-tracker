@@ -108,9 +108,10 @@ struct DocumentDetailNativeView: View {
         .onChange(of: record.id) { _ in
             resetAssignmentDraft()
         }
-        .sheet(item: $quickLookFile) { file in
-            QuickLookPreview(url: file.url)
-                .ignoresSafeArea()
+        .fullScreenCover(item: $quickLookFile) { file in
+            DocumentFileViewer(url: file.url) {
+                quickLookFile = nil
+            }
         }
     }
 
@@ -256,6 +257,7 @@ struct DocumentDetailNativeView: View {
     @MainActor
     private func openOriginal() async {
         if let previewFileURL {
+            HealthFolioTelemetry.capture("pdf_opened")
             quickLookFile = PreviewFile(url: previewFileURL)
             openMessage = nil
             return
@@ -280,6 +282,7 @@ struct DocumentDetailNativeView: View {
             if isPDF(url: url, metadata: fileMetadata) || isImage(metadata: fileMetadata) {
                 previewFileURL = localFile
             }
+            HealthFolioTelemetry.capture("pdf_opened")
             quickLookFile = PreviewFile(url: localFile)
             openMessage = nil
         } catch {
@@ -482,6 +485,30 @@ private struct PDFPreview: UIViewRepresentable {
 private struct PreviewFile: Identifiable {
     let id = UUID()
     let url: URL
+}
+
+private struct DocumentFileViewer: View {
+    let url: URL
+    let onClose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            QuickLookPreview(url: url)
+                .ignoresSafeArea(edges: .bottom)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HStack {
+                        Button("Close", action: onClose)
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 16)
+                            .frame(minWidth: 72, minHeight: 44)
+                        Spacer()
+                    }
+                    .background(.bar)
+                }
+        }
+    }
 }
 
 private struct QuickLookPreview: UIViewControllerRepresentable {
