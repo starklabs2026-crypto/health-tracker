@@ -120,7 +120,13 @@ export default function NewDocumentScreen() {
 
   async function pickFromCamera(): Promise<void> {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') return;
+    if (status !== 'granted') {
+      Alert.alert(
+        'Camera permission needed',
+        'Allow camera access so HealthFolio can scan reports and prescriptions you choose to upload.',
+      );
+      return;
+    }
 
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -134,7 +140,13 @@ export default function NewDocumentScreen() {
 
   async function pickFromGallery(): Promise<void> {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') return;
+    if (status !== 'granted') {
+      Alert.alert(
+        'Photo permission needed',
+        'Allow photo access so HealthFolio can upload health document images you select.',
+      );
+      return;
+    }
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,

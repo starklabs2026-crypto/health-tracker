@@ -15,6 +15,10 @@ import { supabase } from './client';
 import { publicRuntimeConfig } from '../config';
 import { getMe } from '../api/endpoints';
 import {
+  googleSignInConfigureOptions,
+  isAppleSignInOffered,
+} from '../auth/platformAuth';
+import {
   authCallbackUrl,
   isExpiredOrUsedAuthLink,
   isRecoveryAuthCallback,
@@ -67,17 +71,12 @@ async function withTransientRetry<T>(operation: () => Promise<T>): Promise<T> {
 function configureGoogleSignIn(): void {
   if (googleConfigured) return;
 
-  const iosClientId = publicRuntimeConfig.googleIosClientId;
-  const webClientId = publicRuntimeConfig.googleWebClientId;
-  if (!iosClientId || !webClientId) {
-    throw new Error('Google sign-in is not fully configured yet. Missing OAuth client IDs.');
-  }
-
-  GoogleSignin.configure({
-    iosClientId,
-    webClientId,
-    scopes: ['openid', 'email', 'profile'],
-  });
+  GoogleSignin.configure(
+    googleSignInConfigureOptions(Platform.OS, {
+      iosClientId: publicRuntimeConfig.googleIosClientId,
+      webClientId: publicRuntimeConfig.googleWebClientId,
+    }),
+  );
   googleConfigured = true;
 }
 
@@ -219,10 +218,13 @@ async function storedPkceRedirectType(): Promise<string | null> {
 }
 
 export async function isNativeAppleSignInAvailable(): Promise<boolean> {
-  return Platform.OS === 'ios' && AppleAuthentication.isAvailableAsync();
+  return isAppleSignInOffered(Platform.OS) && AppleAuthentication.isAvailableAsync();
 }
 
 export async function signInWithApple(): Promise<void> {
+  if (!isAppleSignInOffered(Platform.OS)) {
+    throw new Error('Apple sign-in is available on iPhone.');
+  }
   if (!(await isNativeAppleSignInAvailable())) {
     await signInWithOAuthProvider('apple');
     return;

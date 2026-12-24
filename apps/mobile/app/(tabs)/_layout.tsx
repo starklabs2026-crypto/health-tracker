@@ -1,10 +1,10 @@
 import { Feather } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors } from '../../src/theme/tokens';
+import { colors, fonts } from '../../src/theme/tokens';
 
 type FeatherName = ComponentProps<typeof Feather>['name'];
 
@@ -32,7 +32,7 @@ function TabIcon({ name, label, focused }: { name: FeatherName; label: string; f
           color: focused ? colors.primary : colors.textSecondary,
           fontSize: 12,
           lineHeight: 15,
-          fontFamily: 'AvenirNext-Medium',
+          fontFamily: fonts.medium,
           fontWeight: '600',
         }}
       >
@@ -67,6 +67,7 @@ export default function TabsLayout() {
           shadowOpacity: 0.1,
           shadowRadius: 18,
           shadowOffset: { width: 0, height: 8 },
+          elevation: Platform.OS === 'android' ? 12 : 0,
         },
         tabBarShowLabel: false,
         tabBarItemStyle: { alignItems: 'center', justifyContent: 'center' },

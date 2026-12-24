@@ -1,6 +1,7 @@
 {
   "iosBundleIdentifier": "com.asianol.healthfolio",
-  "androidPackage": "com.ORG.healthfolio",
+  "androidPackage": "com.focallabs.healthfolio",
+  "androidVersionCode": 1,
   "appleTeamId": "2GVCQDUJFJ",
   "ascAppId": "6832929860",
   "easOwner": "starklabs",

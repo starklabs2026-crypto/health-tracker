@@ -22,12 +22,18 @@ out/
 .expo/
 .expo-shared/
 *.jks
+*.keystore
 *.p8
 *.p12
 *.key
 *.mobileprovision
 *.orig.*
 web-build/
+google-services.json
+GoogleService-Info.plist
+
+# Generated Android native project (Expo Continuous Native Generation)
+apps/mobile/android/
 
 # Local prototype substitutes (DEV ONLY — never commit keys or stored PHI)
 .dev-keys/

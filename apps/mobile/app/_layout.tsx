@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 
 import { FloatingAssistant } from '../src/components/FloatingAssistant';
 import { useAuthStore } from '../src/lib/auth/authStore';
@@ -33,7 +33,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <StatusBar style="dark" />
+      <StatusBar style="dark" backgroundColor="#F4F7FA" translucent={Platform.OS === 'android'} />
       <Stack screenOptions={{ headerShown: false }} />
       <FloatingAssistant />
     </QueryClientProvider>

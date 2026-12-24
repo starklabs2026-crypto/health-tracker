@@ -10,9 +10,16 @@ build/
 ios/Pods/
 ios/build/
 ios/DerivedData/
+android/.gradle/
+android/app/build/
+android/build/
+*.apk
+*.aab
 *.xcarchive/
 *.ipa
 *.dSYM/
+google-services.json
+GoogleService-Info.plist
 
 # Local editor and OS metadata.
 .DS_Store

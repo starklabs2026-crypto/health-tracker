@@ -553,6 +553,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.16,
     shadowRadius: 22,
     shadowOffset: { width: 0, height: 12 },
+    elevation: 6,
   },
   readinessHeader: {
     flexDirection: 'row',

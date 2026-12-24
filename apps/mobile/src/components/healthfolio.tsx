@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { colors, radius, spacing } from '../theme/tokens';
+import { colors, fonts, radius, spacing } from '../theme/tokens';
 
 type FeatherName = ComponentProps<typeof Feather>['name'];
 
@@ -36,7 +36,7 @@ export function AppScroll({
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={0}
         style={styles.keyboardAvoider}
       >
@@ -874,7 +874,7 @@ export const typography = StyleSheet.create({
   eyebrow: {
     color: colors.primary,
     fontSize: 10,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
     textTransform: 'uppercase',
   },
@@ -882,34 +882,34 @@ export const typography = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 32,
     lineHeight: 38,
-    fontFamily: 'AvenirNext-Bold',
+    fontFamily: fonts.bold,
     fontWeight: '700',
   },
   h2: {
     color: colors.textPrimary,
     fontSize: 23,
     lineHeight: 29,
-    fontFamily: 'AvenirNext-Bold',
+    fontFamily: fonts.bold,
     fontWeight: '700',
   },
   h3: {
     color: colors.textPrimary,
     fontSize: 17,
     lineHeight: 22,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
   },
   body: {
     color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 20,
-    fontFamily: 'AvenirNext-Regular',
+    fontFamily: fonts.regular,
   },
   bodySmall: {
     color: colors.textSecondary,
     fontSize: 12,
     lineHeight: 17,
-    fontFamily: 'AvenirNext-Regular',
+    fontFamily: fonts.regular,
   },
 });
 
@@ -935,7 +935,7 @@ const styles = StyleSheet.create({
   brandText: {
     color: colors.textPrimary,
     fontSize: 20,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
   },
   logo: {
@@ -948,6 +948,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.12,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
+    elevation: 4,
   },
   logoDocument: {
     zIndex: 1,
@@ -988,7 +989,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   avatar: { alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#FFFFFF', fontFamily: 'AvenirNext-Medium', fontWeight: '600' },
+  avatarText: { color: '#FFFFFF', fontFamily: fonts.medium, fontWeight: '600' },
   profilePill: {
     minHeight: 38,
     flexDirection: 'row',
@@ -1004,7 +1005,7 @@ const styles = StyleSheet.create({
   profilePillText: {
     color: colors.textPrimary,
     fontSize: 12,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
   },
   topBar: {
@@ -1018,14 +1019,14 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 10,
     lineHeight: 14,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
   },
   title: {
     color: colors.textPrimary,
     fontSize: 42,
     lineHeight: 48,
-    fontFamily: 'AvenirNext-Bold',
+    fontFamily: fonts.bold,
     fontWeight: '700',
   },
   sectionHeader: {
@@ -1050,7 +1051,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 20,
     lineHeight: 25,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
   },
   card: {
@@ -1064,6 +1065,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 5 },
+    elevation: 2,
   },
   heroCard: {
     minHeight: 118,
@@ -1114,7 +1116,7 @@ const styles = StyleSheet.create({
   buttonText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
     textAlign: 'center',
   },
@@ -1132,6 +1134,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.16,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 8 },
+    elevation: 4,
   },
   iconButtonSecondary: {
     backgroundColor: '#FFFFFF',
@@ -1159,7 +1162,7 @@ const styles = StyleSheet.create({
   pillText: {
     color: colors.textSecondary,
     fontSize: 11,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
   },
   pillActive: { backgroundColor: colors.primaryBg, borderColor: '#B9DCFF' },
@@ -1184,14 +1187,14 @@ const styles = StyleSheet.create({
   metricValue: {
     color: colors.textPrimary,
     fontSize: 34,
-    fontFamily: 'AvenirNext-Bold',
+    fontFamily: fonts.bold,
     fontWeight: '700',
     lineHeight: 38,
   },
   metricLabel: {
     color: colors.textSecondary,
     fontSize: 12,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
     marginTop: 6,
   },
@@ -1214,7 +1217,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 14,
     lineHeight: 19,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
     textAlign: 'center',
   },
@@ -1222,7 +1225,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 12,
     lineHeight: 17,
-    fontFamily: 'AvenirNext-Regular',
+    fontFamily: fonts.regular,
     textAlign: 'center',
     marginTop: 3,
   },
@@ -1241,6 +1244,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.06,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 7 },
+    elevation: 3,
   },
   searchIconBubble: {
     width: 34,
@@ -1255,7 +1259,7 @@ const styles = StyleSheet.create({
     minHeight: 54,
     color: colors.textPrimary,
     fontSize: 15,
-    fontFamily: 'AvenirNext-Regular',
+    fontFamily: fonts.regular,
     paddingVertical: 0,
   },
   searchClear: {
@@ -1286,14 +1290,14 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 17,
     lineHeight: 22,
-    fontFamily: 'AvenirNext-Medium',
+    fontFamily: fonts.medium,
     fontWeight: '600',
   },
   rowSubtitle: {
     color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 20,
-    fontFamily: 'AvenirNext-Regular',
+    fontFamily: fonts.regular,
     marginTop: 2,
   },
   progressTrack: {
@@ -1318,6 +1322,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.24,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 10 },
+    elevation: 6,
   },
   docLineMuted: {
     height: 6,
@@ -1418,6 +1423,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 9 },
+    elevation: 6,
   },
   familyCardSecond: { left: undefined, right: 16, top: 72 },
   familyCardTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
@@ -1464,6 +1470,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.24,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
   addHalo: {
     position: 'absolute',
@@ -1516,6 +1523,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.14,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 10 },
+    elevation: 5,
   },
   ocrCardGlow: {
     position: 'absolute',
@@ -1567,6 +1575,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 7 },
+    elevation: 3,
   },
   ocrDocumentHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
   ocrDocumentDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.primary },
@@ -1615,6 +1624,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.28,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
   ocrBadge: {
     position: 'absolute',
