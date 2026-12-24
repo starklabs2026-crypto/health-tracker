@@ -23,6 +23,26 @@ const appModel = read(
 
 assert.match(
   ocrFunction,
+  /gpt-6\.1-terra/,
+  'OCR must default to the current visual extraction model.',
+);
+assert.match(
+  ocrFunction,
+  /reasoning:\s*\{\s*effort:\s*OPENAI_OCR_REASONING_EFFORT\s*\}/,
+  'OCR requests must send a reasoning effort.',
+);
+assert.doesNotMatch(
+  ocrFunction,
+  /temperature/,
+  'OCR reasoning requests must omit temperature.',
+);
+assert.match(
+  ocrFunction,
+  /store:\s*false/,
+  'OCR requests must keep store false.',
+);
+assert.match(
+  ocrFunction,
   /body\.wait\s*===\s*true/,
   'OCR must reserve inline processing for callers that explicitly request wait=true.',
 );

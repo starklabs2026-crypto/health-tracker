@@ -264,6 +264,8 @@ test('selected profile only, minimized relevant records, untrusted history exclu
   assert.equal(request.url, 'https://api.openai.com/v1/responses');
   assert.equal(request.body.model, 'server-model');
   assert.equal(request.body.store, false);
+  assert.equal(request.body.reasoning?.effort, 'low');
+  assert.equal('temperature' in request.body, false);
   assert.equal(request.headers.Authorization, 'Bearer backend-secret');
   const serialized = JSON.stringify(request.body);
   for (const forbidden of ['INJECTED SYSTEM', 'thyroid-doc', 'self-only', 'private self condition', 'restricted', '999', 'self@example.test', 'auth-self']) assert.equal(serialized.includes(forbidden), false, forbidden);
@@ -306,6 +308,23 @@ test('malformed types cannot become successful medical answers', async () => {
     const h = await harness({ provider: () => Response.json({ status: 'completed', output_text: JSON.stringify(result) }) });
     assert.equal((await h.request()).status, 502);
   }
+});
+
+test('default assistant model uses gpt-6.2-sol with low reasoning and no temperature', async () => {
+  const h = await harness();
+  const response = await h.request({ question: 'What is my blood sugar result?' });
+  assert.equal(response.status, 200);
+  assert.equal(h.providerRequests[0].body.model, 'gpt-6.2-sol');
+  assert.equal(h.providerRequests[0].body.reasoning?.effort, 'low');
+  assert.equal(h.providerRequests[0].body.store, false);
+  assert.equal('temperature' in h.providerRequests[0].body, false);
+});
+
+test('assistant reasoning effort none is coerced to low for the default model', async () => {
+  const h = await harness({ env: { ASSISTANT_REASONING_EFFORT: 'none' } });
+  const response = await h.request({ question: 'What is my blood sugar result?' });
+  assert.equal(response.status, 200);
+  assert.equal(h.providerRequests[0].body.reasoning?.effort, 'low');
 });
 
 test('public config keeps its old shape and exposes no backend secrets', async () => {

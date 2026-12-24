@@ -78,7 +78,12 @@ type OcrJobResult = {
 };
 
 const DOCUMENT_BUCKET = Deno.env.get('DOCUMENT_BUCKET') ?? 'medical-documents';
-const OPENAI_MODEL = Deno.env.get('OPENAI_OCR_MODEL') ?? 'gpt-4.1-mini';
+const OPENAI_MODEL = Deno.env.get('OPENAI_OCR_MODEL')?.trim() || 'gpt-6.1-terra';
+const OPENAI_OCR_REASONING_EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
+const OPENAI_OCR_REASONING_EFFORT = (() => {
+  const value = Deno.env.get('OPENAI_OCR_REASONING_EFFORT')?.trim().toLowerCase() || 'low';
+  return OPENAI_OCR_REASONING_EFFORTS.has(value) ? value : 'low';
+})();
 const OPENAI_REQUEST_TIMEOUT_MS = 120_000;
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
@@ -687,6 +692,7 @@ async function extractWithOpenAI(
   const body = {
     model: OPENAI_MODEL,
     store: false,
+    reasoning: { effort: OPENAI_OCR_REASONING_EFFORT },
     input: [
       {
         role: 'system',

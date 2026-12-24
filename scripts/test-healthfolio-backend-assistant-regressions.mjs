@@ -30,7 +30,11 @@ const clearAssistantHistoryBlock = appModel.slice(
 assert.equal(packageJson.scripts['test:backend-assistant'], 'node scripts/test-healthfolio-backend-assistant-regressions.mjs');
 
 assert.match(shared, /ASSISTANT_MODEL/);
+assert.match(shared, /gpt-6\.2-sol/);
+assert.match(shared, /reasoningEffort/);
 assert.match(shared, /ASSISTANT_SYSTEM_PROMPT/);
+assert.match(responseFunction, /reasoning:\s*\{\s*effort:\s*config\.reasoningEffort\s*\}/);
+assert.doesNotMatch(responseFunction, /temperature/);
 assert.match(shared, /assistantErrorResponse/);
 assert.match(shared, /responseSchemaVersion/);
 assert.match(configFunction, /auth\.getUser\(token\)/);

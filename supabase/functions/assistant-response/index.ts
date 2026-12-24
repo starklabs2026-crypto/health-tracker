@@ -421,6 +421,7 @@ async function callOpenAI(
       body: JSON.stringify({
         model: config.model,
         store: false,
+        reasoning: { effort: config.reasoningEffort },
         input,
         text: {
           format: {
