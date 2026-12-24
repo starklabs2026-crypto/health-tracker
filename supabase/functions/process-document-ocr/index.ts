@@ -735,7 +735,7 @@ async function extractWithOpenAI(
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('OpenAI OCR timed out. Please retry this document.');
+      throw new Error('OCR timed out. Tap Retry to try this document again.');
     }
     throw error;
   } finally {
@@ -744,8 +744,8 @@ async function extractWithOpenAI(
 
   const payload = (await response.json()) as Record<string, unknown>;
   if (!response.ok) {
-    const message = JSON.stringify(payload).slice(0, 500);
-    throw new Error(`OpenAI OCR failed: ${message}`);
+    console.error('OCR provider request failed', { status: response.status });
+    throw new Error('OCR could not read this file. Tap Retry to run OCR again.');
   }
 
   return JSON.parse(outputText(payload)) as OcrResult;
@@ -896,9 +896,7 @@ async function markDocumentFailed(
     ocrProgress: 100,
     ocrStage: isUnsupported ? 'unsupported_document' : 'failed',
     ocrCompletedAt: new Date().toISOString(),
-    ocrError: isUnsupported
-      ? UNSUPPORTED_DOCUMENT_MESSAGE
-      : errorMessage(error).slice(0, 1000),
+    ocrError: userFacingOcrError(error),
   };
   let lastError: unknown;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -1034,7 +1032,7 @@ async function processDocuments(
           status: 'failed',
           extracted: 0,
           warnings: [],
-          error: errorMessage(error),
+          error: userFacingOcrError(error),
         };
       }
     }),
@@ -1053,6 +1051,34 @@ function errorMessage(error: unknown): string {
     return error.message;
   }
   return 'Unknown OCR error';
+}
+
+function userFacingOcrError(error: unknown): string {
+  if (error instanceof UnsupportedDocumentError) return UNSUPPORTED_DOCUMENT_MESSAGE;
+  const raw = errorMessage(error);
+  const lower = raw.toLowerCase();
+  if (lower.includes('does not look like a medical record') || lower.includes('not a medical record')) {
+    return UNSUPPORTED_DOCUMENT_MESSAGE;
+  }
+  if (lower.includes('timed out') || lower.includes('timeout')) {
+    return 'OCR timed out. Tap Retry to try this document again.';
+  }
+  if (
+    raw.startsWith('{') ||
+    raw.startsWith('[') ||
+    lower.includes('openai') ||
+    lower.includes('supabase') ||
+    lower.includes('postgres') ||
+    lower.includes('jwt')
+  ) {
+    console.error('OCR processing failed');
+    return 'OCR could not read this file. Tap Retry to run OCR again.';
+  }
+  if (raw.length > 180) {
+    console.error('OCR processing failed');
+    return 'OCR could not read this file. Tap Retry to run OCR again.';
+  }
+  return raw;
 }
 
 async function markBackgroundFailure(

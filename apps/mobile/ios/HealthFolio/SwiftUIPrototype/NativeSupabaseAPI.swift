@@ -470,7 +470,7 @@ actor NativeSupabaseAPI {
         }
         return .ocrProcessing(
             documentId: documentId,
-            message: document.ocrError ?? "OCR could not read this file. Tap Retry to run OCR again."
+            message: HealthFolioUserFacingCopy.ocrFailure(document.ocrError)
         )
     }
 
@@ -903,14 +903,13 @@ actor NativeSupabaseAPI {
     private func session(fromCallbackURL url: URL, codeVerifier: String?) async throws -> NativeSupabaseSession {
         let params = callbackParams(from: url)
         if AuthCallback.isExpiredOrUsedLink(params) {
-            let description = params["error_description"] ?? params["error"] ?? "Email link is invalid or has expired"
-            throw NativeSupabaseError.recoveryLinkExpired(description)
+            throw NativeSupabaseError.recoveryLinkExpired("This reset link is invalid or has expired. Send a new link and open the newest email.")
         }
         if let errorDescription = params["error_description"], !errorDescription.isEmpty {
-            throw NativeSupabaseError.backend(errorDescription)
+            throw NativeSupabaseError.backend(HealthFolioUserFacingCopy.sanitized(errorDescription, fallback: "Sign-in could not be completed. Please try again."))
         }
         if let error = params["error"], !error.isEmpty {
-            throw NativeSupabaseError.backend(error)
+            throw NativeSupabaseError.backend(HealthFolioUserFacingCopy.sanitized(error, fallback: "Sign-in could not be completed. Please try again."))
         }
         if let accessToken = params["access_token"], !accessToken.isEmpty {
             let expiresAt: TimeInterval?
@@ -1226,7 +1225,7 @@ actor NativeSupabaseAPI {
         )
         let response = try decoder.decode(OCRInvocationResponse.self, from: data)
         if let failed = response.documents.first(where: { $0.documentId == documentId && $0.status == "failed" }) {
-            throw NativeSupabaseError.backend(failed.error ?? "OCR could not read this file.")
+            throw NativeSupabaseError.backend(HealthFolioUserFacingCopy.ocrFailure(failed.error))
         }
     }
 
@@ -1334,7 +1333,7 @@ actor NativeSupabaseAPI {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         components.path = path
         components.queryItems = queryItems.isEmpty ? nil : queryItems
-        guard let url = components.url else { throw NativeSupabaseError.backend("Invalid Supabase URL.") }
+        guard let url = components.url else { throw NativeSupabaseError.backend("HealthFolio could not start this request.") }
 
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -1368,7 +1367,7 @@ actor NativeSupabaseAPI {
             (data, response) = try await performDataRequest(request, retryTransientFailure: shouldRetryTransientFailure)
         }
         guard let http = response as? HTTPURLResponse else {
-            throw NativeSupabaseError.backend("Supabase did not return a valid response.")
+            throw NativeSupabaseError.backend("HealthFolio did not get a valid response. Please try again.")
         }
         guard 200..<300 ~= http.statusCode else {
             throw NativeSupabaseError.http(
@@ -1427,7 +1426,7 @@ actor NativeSupabaseAPI {
             return row
         }
         let rows = try decoder.decode([T].self, from: data)
-        guard let first = rows.first else { throw NativeSupabaseError.backend("Supabase returned no rows.") }
+        guard let first = rows.first else { throw NativeSupabaseError.backend("HealthFolio could not load this record. Please try again.") }
         return first
     }
 
@@ -1604,7 +1603,7 @@ actor NativeSupabaseAPI {
                 }
             }
         }
-        return "Supabase request failed with status \(statusCode)."
+        return "HealthFolio could not complete this request. Please try again."
     }
 
     private func cleanedBackendMessage(_ message: String, statusCode: Int) -> String {
@@ -1617,7 +1616,7 @@ actor NativeSupabaseAPI {
         if message.localizedCaseInsensitiveContains("row-level security") {
             return "This profile does not have permission for that data."
         }
-        return message.replacingOccurrences(of: "null", with: "missing value")
+        return HealthFolioUserFacingCopy.sanitized(message)
     }
 
     private func callbackParams(from url: URL) -> [String: String] {

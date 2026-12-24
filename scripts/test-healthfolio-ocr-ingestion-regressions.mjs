@@ -193,5 +193,25 @@ assert.match(
   /recordTitle\(for: document[\s\S]*parts\.joined\(separator: " · "\)/,
   'Records must display institution, category/date, and physician metadata when available.',
 );
+assert.match(
+  ocrFunction,
+  /ocrError: userFacingOcrError\(error\)/,
+  'OCR failures persisted for the app must use user-safe copy.',
+);
+assert.doesNotMatch(
+  ocrFunction,
+  /OpenAI OCR failed/,
+  'OCR must not persist provider error payloads for the app to display.',
+);
+assert.match(
+  nativeError,
+  /HealthFolioUserFacingCopy\.ocrFailure/,
+  'The native client must sanitize OCR errors before showing them.',
+);
+assert.doesNotMatch(
+  nativeError,
+  /Supabase could not/,
+  'User-facing native errors must not name the backend vendor.',
+);
 
 console.log('OCR ingestion regression checks passed.');

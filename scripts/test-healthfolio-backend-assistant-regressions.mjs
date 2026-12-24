@@ -67,4 +67,8 @@ assert.match(clearAssistantHistoryBlock, /isAssistantThinking = false/);
 assert.doesNotMatch(nativeConfig, /OPENAI_API_KEY/i);
 assert.doesNotMatch(nativeConfig, /ASSISTANT_SYSTEM_PROMPT/i);
 
+const httpShared = read('supabase/functions/_shared/http.ts');
+assert.match(httpShared, /HealthFolio could not complete this request/);
+assert.doesNotMatch(httpShared, /error instanceof Error \? error\.message/);
+
 console.log('Backend Assistant contract and profile-scope checks passed.');

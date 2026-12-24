@@ -303,7 +303,7 @@ struct DocumentDetailNativeView: View {
             throw NativeSupabaseError.fileUnavailable
         }
         guard 200..<300 ~= http.statusCode else {
-            throw NativeSupabaseError.backend("The original file could not be downloaded from secure storage. Status \(http.statusCode).")
+            throw NativeSupabaseError.backend("The original file could not be downloaded. Try again in a moment.")
         }
 
         let downloadedData = try Data(contentsOf: downloadedURL)

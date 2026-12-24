@@ -36,6 +36,17 @@ enum NativeSupabaseError: Error {
     case uploadProcessing(documentId: UUID, message: String)
     case ocrProcessing(documentId: UUID, message: String)
 }
+enum HealthFolioUserFacingCopy {
+    static func sanitized(_ raw: String, fallback: String = "HealthFolio could not complete this request. Please try again.") -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallback : raw
+    }
+    static func ocrFailure(_ raw: String?) -> String {
+        guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "OCR could not read this file. Tap Retry to run OCR again."
+        }
+        return raw
+    }
+}
 @MainActor final class QueueState {
     var uploads: [NativeUploadItem] = []
     var records: [HealthRecord] = []

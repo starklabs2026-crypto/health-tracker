@@ -74,7 +74,11 @@ struct UploadRecordsNativeView: View {
 
                 NativeSectionHeader(title: "Queue", systemImage: "activity")
                 if model.uploads.isEmpty {
-                    EmptyRecordsState(searchText: "")
+                    EmptyRecordsState(
+                        searchText: "",
+                        title: "No uploads yet",
+                        emptyMessage: "Choose Files or Photos to add a medical record."
+                    )
                 } else {
                     ForEach(model.uploads) { item in
                         UploadQueueRow(
@@ -146,8 +150,12 @@ struct UploadRecordsNativeView: View {
     }
 
     private func handleImportedFiles(_ result: Result<[URL], Error>) {
-        guard case let .success(urls) = result else { return }
-        model.importFileURLs(urls, source: importerSource)
+        switch result {
+        case let .success(urls):
+            model.importFileURLs(urls, source: importerSource)
+        case .failure:
+            model.lastUploadError = "Those files could not be opened. Choose the original PDF, JPG, or PNG again."
+        }
     }
 
     private func importPhotoSelections(_ selections: [PhotosPickerItem]) {

@@ -32,6 +32,26 @@ struct AuthRequiredCard: View {
     }
 }
 
+struct SessionStatusBanner: View {
+    let message: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(HealthFolioTheme.amber)
+            Text(message)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(HealthFolioTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding()
+        .background(Color(red: 1.0, green: 0.96, blue: 0.88), in: RoundedRectangle(cornerRadius: 20))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(message)
+    }
+}
+
 #Preview {
     AuthRequiredCard(title: "Sign in required", message: "Open Profile and sign in to sync records.")
         .padding()

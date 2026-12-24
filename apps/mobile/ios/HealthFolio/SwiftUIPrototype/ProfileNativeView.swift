@@ -643,7 +643,13 @@ struct ProfileNativeView: View {
             let url = try await model.exportHealthSummaryURL()
             openURL(url)
         } catch {
-            showNotice(title: "Export failed", message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            showNotice(
+                title: "Export failed",
+                message: HealthFolioUserFacingCopy.sanitized(
+                    (error as? LocalizedError)?.errorDescription ?? error.localizedDescription,
+                    fallback: "HealthFolio could not export this summary. Please try again."
+                )
+            )
         }
     }
 

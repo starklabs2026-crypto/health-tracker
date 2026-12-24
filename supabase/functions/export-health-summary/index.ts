@@ -91,6 +91,24 @@ async function getAuthenticatedAppUser(
   throw new HttpError(404, 'HealthFolio profile not found for authenticated user');
 }
 
+async function assertCurrentConsent(admin: SupabaseClient, userId: string): Promise<void> {
+  const { data, error } = await admin.from('UserConsent')
+    .select('acceptedAt, consentVersion, privacyPolicyVersion')
+    .eq('userId', userId)
+    .in('consentVersion', ['2026-07-10', '2026-11-10', '2026-11-10.2'])
+    .eq('eulaType', 'apple_standard')
+    .eq('healthDataProcessingAccepted', true)
+    .order('consentVersion', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  const consent = data as { acceptedAt: string | null; consentVersion: string; privacyPolicyVersion: string } | null;
+  if (!consent?.acceptedAt || consent.consentVersion !== consent.privacyPolicyVersion
+    || !Number.isFinite(Date.parse(consent.acceptedAt))) {
+    throw new HttpError(403, 'Current health-data processing consent is required before exporting a summary.');
+  }
+}
+
 async function assertProfileAccess(
   scoped: SupabaseClient,
   requesterId: string,
@@ -194,6 +212,7 @@ Deno.serve(async (req: Request) => {
   try {
     const admin = getAdminClient();
     const { appUser, authUserId } = await getAuthenticatedAppUser(admin, req);
+    await assertCurrentConsent(admin, appUser.id);
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new HttpError(500, 'Export service configuration is missing');
     // Health-data reads use caller RLS; the service key is only for export storage.
     const scoped = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {

@@ -203,7 +203,7 @@ struct AssistantNativeView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Text("AI can make mistakes. It does not replace clinician advice.")
+            Text("Assistant can make mistakes. Check important details with your clinician.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
