@@ -13,7 +13,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   owner: identity.easOwner,
   slug: identity.easSlug,
   scheme: identity.urlScheme,
-  version: '1.0.0',
+  version: '1.0.1',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
@@ -26,7 +26,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     supportsTablet: false,
     bundleIdentifier: identity.iosBundleIdentifier,
-    buildNumber: '80',
+    buildNumber: '81',
     usesAppleSignIn: identity.usesAppleSignIn,
     associatedDomains: identity.associatedDomains,
     infoPlist: {
