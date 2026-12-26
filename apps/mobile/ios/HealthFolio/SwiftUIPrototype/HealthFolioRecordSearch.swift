@@ -55,39 +55,17 @@ extension HealthRecordKind {
         case .all:
             []
         case .labReport:
-            ["blood", "lab", "lab report", "blood report", "cbc"]
+            ["blood", "lab", "lab report", "lab reports", "blood report", "reports", "cbc", "lipid", "thyroid"]
         case .prescription:
             ["prescription", "prescriptions", "rx", "medicine", "medication", "medicines", "drug"]
         case .imagingReport:
-            ["imaging", "xray", "x-ray", "ct", "mri", "scan"]
+            ["imaging", "xray", "x-ray", "ct", "mri", "scan", "scans", "ultrasound", "usg", "radiology"]
         case .dischargeSummary:
             ["surgery", "discharge", "hospital"]
         case .vaccinationRecord:
             ["vaccine", "vaccination", "vaccines"]
         case .other:
             ["report", "note", "document"]
-        }
-    }
-
-    static func fromDocumentType(_ raw: String?) -> HealthRecordKind {
-        let value = (raw ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .replacingOccurrences(of: "-", with: "_")
-            .replacingOccurrences(of: " ", with: "_")
-        switch value {
-        case "lab_report", "lab", "blood", "blood_report":
-            return .labReport
-        case "prescription", "prescriptions", "rx", "medicine", "medication":
-            return .prescription
-        case "imaging_report", "imaging", "xray", "x_ray", "ct", "mri", "scan":
-            return .imagingReport
-        case "discharge_summary", "discharge", "surgery":
-            return .dischargeSummary
-        case "vaccination_record", "vaccine", "vaccination":
-            return .vaccinationRecord
-        default:
-            return .other
         }
     }
 }

@@ -1,9 +1,9 @@
 import { DocType, type DocumentSummary } from '@medical-tracker/shared-types';
 
 const DOC_TYPE_ALIASES: Record<string, string[]> = {
-  [DocType.LabReport]: ['blood', 'lab', 'lab report', 'blood report'],
+  [DocType.LabReport]: ['blood', 'lab', 'lab report', 'lab reports', 'blood report', 'reports', 'cbc'],
   [DocType.Prescription]: ['prescription', 'prescriptions', 'rx', 'medicine', 'medication'],
-  [DocType.ImagingReport]: ['imaging', 'xray', 'x-ray', 'ct', 'mri', 'scan'],
+  [DocType.ImagingReport]: ['imaging', 'xray', 'x-ray', 'ct', 'mri', 'scan', 'scans', 'ultrasound'],
   [DocType.DischargeSummary]: ['surgery', 'discharge', 'hospital'],
   [DocType.VaccinationRecord]: ['vaccine', 'vaccination'],
   [DocType.Other]: ['report', 'document'],

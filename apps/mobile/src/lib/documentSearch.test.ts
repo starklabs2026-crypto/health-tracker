@@ -32,7 +32,7 @@ describe('document search', () => {
       },
       'City Lab',
       'Ready',
-      'Blood work',
+      'Lab reports',
     );
     expect(documentMatchesQuery(text, 'prescription')).toBe(false);
   });

@@ -332,7 +332,8 @@ actor NativeSupabaseAPI {
             ownerUserId: ownerUserId,
             uploaderUserId: appUser.id,
             mimeType: mime,
-            kind: inferKind(from: fileURL.lastPathComponent),
+            kind: HealthRecordKind.infer(from: fileURL.lastPathComponent),
+            originalFileName: fileURL.lastPathComponent,
             session: session
         )
         return try await uploadExistingDocument(
@@ -878,6 +879,23 @@ actor NativeSupabaseAPI {
         )
     }
 
+    func updateDocumentCategory(id: UUID, category: HealthRecordKind) async throws -> HealthRecord {
+        let session = try await authenticatedSession()
+        let document = try await updateDocument(
+            id.uuidString.lowercased(),
+            body: ["docType": category.storedDocumentType],
+            session: session
+        )
+        let detail = try await getDocument(id: document.id, session: session)
+        return makeRecord(
+            document: detail.document,
+            readings: detail.readings,
+            fallbackFileName: fileName(from: detail.document),
+            fallbackSource: sourceLabel(for: detail.document),
+            fileKey: storagePath(from: detail.document.fileUrl)
+        )
+    }
+
     func reassignDocument(id: UUID, toOwnerUserId ownerUserId: String) async throws -> HealthRecord {
         let session = try await authenticatedSession()
         let documentId = id.uuidString.lowercased()
@@ -1195,6 +1213,7 @@ actor NativeSupabaseAPI {
         uploaderUserId: String,
         mimeType: String,
         kind: HealthRecordKind,
+        originalFileName: String,
         session: NativeSupabaseSession
     ) async throws -> DocumentRow {
         let data = try await request(
@@ -1210,7 +1229,7 @@ actor NativeSupabaseAPI {
                 "sourceDate": isoString(Date()),
                 "labName": NSNull(),
                 "orderingPhysician": NSNull(),
-                "notes": NSNull(),
+                "notes": "Original file: \(originalFileName)",
                 "ocrStatus": "pending_upload",
                 "ocrProgress": 0,
                 "ocrStage": "awaiting_upload"
@@ -1506,7 +1525,7 @@ actor NativeSupabaseAPI {
             score: score(valueCount: readings.count, trust: trust, reviewCount: reviewCount),
             trust: trust,
             source: fallbackSource,
-            category: kind(for: document.docType ?? "other"),
+            category: resolvedKind(for: document, fallbackFileName: fallbackFileName),
             status: recordStatus(for: document),
             sourceDate: sourceDate,
             valueCount: readings.count,
@@ -1784,7 +1803,7 @@ actor NativeSupabaseAPI {
     }
 
     private func subtitle(for document: DocumentRow, fallbackSource: String) -> String {
-        var parts = [kind(for: document.docType ?? "other").fullLabel]
+        var parts = [resolvedKind(for: document, fallbackFileName: fileName(from: document)).fullLabel]
         parts.append(shortDate(document.sourceDate ?? document.createdAt))
         if let physician = document.orderingPhysician?.trimmingCharacters(in: .whitespacesAndNewlines),
            !physician.isEmpty {
@@ -1869,22 +1888,19 @@ actor NativeSupabaseAPI {
         }
     }
 
-    private func title(for docType: String, fileName: String) -> String {
-        let kind = kind(for: docType)
-        return kind == .other ? fileName : kind.fullLabel
-    }
-
     private func recordTitle(for document: DocumentRow, fallbackFileName: String) -> String {
         if let institution = document.labName?.trimmingCharacters(in: .whitespacesAndNewlines),
            !institution.isEmpty {
             return institution
         }
-        return title(for: document.docType ?? "other", fileName: fallbackFileName)
+        let kind = resolvedKind(for: document, fallbackFileName: fallbackFileName)
+        return kind == .other ? fallbackFileName : kind.fullLabel
     }
 
     private func displayTitle(for document: DocumentRow, fallbackFileName: String) -> String {
         if let labName = document.labName, !labName.isEmpty { return labName }
-        return title(for: document.docType ?? "other", fileName: fallbackFileName)
+        let kind = resolvedKind(for: document, fallbackFileName: fallbackFileName)
+        return kind == .other ? fallbackFileName : kind.fullLabel
     }
 
     private func sourceLabel(for document: DocumentRow) -> String {
@@ -1897,7 +1913,7 @@ actor NativeSupabaseAPI {
 
     private func fileName(from document: DocumentRow) -> String {
         guard let fileUrl = document.fileUrl, !fileUrl.isEmpty else {
-            return "\(kind(for: document.docType ?? "other").fullLabel).pdf"
+            return "\(HealthRecordKind.fromDocumentType(document.docType).fullLabel).pdf"
         }
         if let url = URL(string: fileUrl), let last = url.pathComponents.last, !last.isEmpty {
             return last
@@ -1954,29 +1970,17 @@ actor NativeSupabaseAPI {
         return "pdf"
     }
 
-    private func kind(for docType: String) -> HealthRecordKind {
-        HealthRecordKind.fromDocumentType(docType)
+    private func resolvedKind(for document: DocumentRow, fallbackFileName: String) -> HealthRecordKind {
+        HealthRecordKind.resolved(
+            documentType: document.docType,
+            fileName: fallbackFileName,
+            notes: document.notes ?? "",
+            labName: document.labName
+        )
     }
 
     private func docType(for kind: HealthRecordKind) -> String {
-        switch kind {
-        case .labReport: "lab_report"
-        case .prescription: "prescription"
-        case .imagingReport: "imaging_report"
-        case .dischargeSummary: "discharge_summary"
-        case .vaccinationRecord: "vaccination_record"
-        default: "other"
-        }
-    }
-
-    private func inferKind(from fileName: String) -> HealthRecordKind {
-        let lower = fileName.lowercased()
-        if lower.contains("rx") || lower.contains("prescription") || lower.contains("medicine") { return .prescription }
-        if lower.contains("xray") || lower.contains("x-ray") || lower.contains("ct") || lower.contains("mri") || lower.contains("scan") { return .imagingReport }
-        if lower.contains("vaccine") || lower.contains("vaccination") { return .vaccinationRecord }
-        if lower.contains("surgery") || lower.contains("discharge") { return .dischargeSummary }
-        if lower.contains("blood") || lower.contains("lab") || lower.contains("cbc") || lower.contains("hba1c") { return .labReport }
-        return .other
+        kind.storedDocumentType
     }
 
     private func validateUploadFile(_ fileURL: URL) throws -> String {

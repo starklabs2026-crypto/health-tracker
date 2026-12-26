@@ -28,12 +28,12 @@ type BuildAnswerInput = {
 };
 
 const DOC_TYPE_LABELS: Record<DocType, string> = {
-  [DocType.LabReport]: 'Blood work',
-  [DocType.Prescription]: 'Prescription',
-  [DocType.ImagingReport]: 'Imaging',
+  [DocType.LabReport]: 'Lab reports',
+  [DocType.Prescription]: 'Prescriptions',
+  [DocType.ImagingReport]: 'Scans and imaging',
   [DocType.DischargeSummary]: 'Surgery',
-  [DocType.VaccinationRecord]: 'Vaccine',
-  [DocType.Other]: 'Document',
+  [DocType.VaccinationRecord]: 'Vaccination',
+  [DocType.Other]: 'Other reports',
 };
 
 const STOP_WORDS = new Set([

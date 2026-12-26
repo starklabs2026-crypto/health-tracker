@@ -30,12 +30,12 @@ import { useProfileStore } from '../../src/lib/profile/profileStore';
 import { colors, spacing } from '../../src/theme/tokens';
 
 const DOC_TYPE_LABELS: Record<DocType, string> = {
-  [DocType.LabReport]: 'Blood work',
-  [DocType.Prescription]: 'Prescription',
-  [DocType.ImagingReport]: 'X-ray / CT / MRI',
+  [DocType.LabReport]: 'Lab reports',
+  [DocType.Prescription]: 'Prescriptions',
+  [DocType.ImagingReport]: 'Scans and imaging',
   [DocType.DischargeSummary]: 'Surgery',
-  [DocType.VaccinationRecord]: 'Vaccine',
-  [DocType.Other]: 'Document',
+  [DocType.VaccinationRecord]: 'Vaccination',
+  [DocType.Other]: 'Other reports',
 };
 
 const STATUS_LABELS: Record<OcrStatus, string> = {
@@ -74,9 +74,9 @@ const CATEGORY_OPTIONS: ReadonlyArray<{
   tone: 'active' | 'amber' | 'blue' | 'green' | 'neutral';
 }> = [
   { label: 'All', value: 'all', tone: 'active' },
-  { label: 'Blood', value: DocType.LabReport, tone: 'blue' },
-  { label: 'Rx', value: DocType.Prescription, tone: 'green' },
-  { label: 'Imaging', value: DocType.ImagingReport, tone: 'blue' },
+  { label: 'Reports', value: DocType.LabReport, tone: 'blue' },
+  { label: 'Prescriptions', value: DocType.Prescription, tone: 'green' },
+  { label: 'Scans', value: DocType.ImagingReport, tone: 'blue' },
   { label: 'Surgery', value: DocType.DischargeSummary, tone: 'neutral' },
   { label: 'Vaccines', value: DocType.VaccinationRecord, tone: 'neutral' },
   { label: 'Other', value: DocType.Other, tone: 'neutral' },

@@ -54,6 +54,28 @@ struct HealthFolioRecordSearchTests {
         )
         expect(HealthRecordKind.fromDocumentType("Prescription") == .prescription, "document type matching must be case-insensitive")
         expect(HealthRecordKind.fromDocumentType("rx") == .prescription, "rx document types must map to prescriptions")
+        expect(HealthRecordKind.fromDocumentType("CT Scan") == .imagingReport, "legacy CT Scan types must map to scans")
+        expect(HealthRecordKind.fromDocumentType("MRI") == .imagingReport, "MRI types must map to scans")
+        expect(HealthRecordKind.fromDocumentType("X-Ray") == .imagingReport, "X-Ray types must map to scans")
+        expect(HealthRecordKind.fromDocumentType("Blood Report") == .labReport, "legacy blood report types must map to lab reports")
+        expect(
+            HealthRecordKind.resolved(documentType: "other", fileName: "rx-follow-up.jpg") == .prescription,
+            "an uncategorized prescription filename must appear under prescriptions"
+        )
+        expect(
+            HealthRecordKind.resolved(documentType: "other", notes: "Original file: ultrasound-pelvis.pdf") == .imagingReport,
+            "an uncategorized ultrasound filename must appear under scans"
+        )
+        expect(
+            HealthRecordKind.resolved(documentType: "other", labName: "CBC blood report") == .labReport,
+            "an uncategorized blood report must appear under lab reports"
+        )
+        expect(
+            HealthRecordKind.infer(from: "scan.jpg") == .other,
+            "a generic camera scan filename must not be treated as imaging"
+        )
+        expect(HealthRecordKind.labReport.label == "Reports", "lab reports must use the Reports chip label")
+        expect(HealthRecordKind.imagingReport.label == "Scans", "imaging must use the Scans chip label")
         print("HealthFolio record search tests passed.")
     }
 

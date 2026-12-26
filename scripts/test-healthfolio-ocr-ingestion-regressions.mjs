@@ -200,8 +200,28 @@ assert.match(
 );
 assert.match(
   ocrFunction,
-  /extraction\.document_kind !== 'other'/,
-  'OCR must not overwrite a useful upload category with the generic other category.',
+  /resolveDocumentKind\(/,
+  'OCR must resolve a canonical document category after extraction.',
+);
+assert.match(
+  ocrFunction,
+  /uploadKind: finalDoc\.docType/,
+  'OCR must keep a useful upload category when extraction cannot identify a more specific type.',
+);
+assert.match(
+  ocrFunction,
+  /prescription: Rx, doctor prescriptions/,
+  'OCR prompt must classify prescriptions explicitly.',
+);
+assert.match(
+  ocrFunction,
+  /imaging_report: CT, MRI, X-ray/,
+  'OCR prompt must classify scans and imaging explicitly.',
+);
+assert.match(
+  ocrFunction,
+  /lab_report: blood reports, CBC/,
+  'OCR prompt must classify blood and lab reports explicitly.',
 );
 assert.match(
   ocrFunction,

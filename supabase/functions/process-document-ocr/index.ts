@@ -1,6 +1,10 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.58.0';
 
+import {
+  ALL_DOC_TYPES,
+  resolveDocumentKind,
+} from '../_shared/document-kind.ts';
 import { corsHeaders, errorResponse, HttpError, jsonResponse } from '../_shared/http.ts';
 
 declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
@@ -27,6 +31,7 @@ type DocumentRow = {
   createdAt: string;
   labName: string | null;
   orderingPhysician: string | null;
+  notes: string | null;
 };
 
 type CatalogRow = {
@@ -91,15 +96,6 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 const INTERNAL_FUNCTION_SECRET = Deno.env.get('INTERNAL_FUNCTION_SECRET');
 const DEFAULT_MANAGED_PROFILE_DOB = '1900-01-01T00:00:00.000Z';
 const UNSUPPORTED_DOCUMENT_MESSAGE = 'This file does not look like a medical record.';
-const ALL_DOC_TYPES = [
-  'lab_report',
-  'prescription',
-  'imaging_report',
-  'discharge_summary',
-  'vaccination_record',
-  'other',
-];
-
 class UnsupportedDocumentError extends Error {
   constructor() {
     super(UNSUPPORTED_DOCUMENT_MESSAGE);
@@ -541,9 +537,9 @@ function ocrJsonSchema(parameterIds: string[]) {
       },
       document_kind: {
         type: 'string',
-        enum: ALL_DOC_TYPES,
+        enum: [...ALL_DOC_TYPES],
         description:
-          'Best matching medical document kind. Use other for medical notes that do not fit the named categories, or for non-medical files.',
+          'Best matching medical document kind. prescription for Rx, medicine lists, and dosage instructions. imaging_report for CT, MRI, X-ray, ultrasound, PET, DEXA, mammogram, ECG, echo, and other radiology reports. lab_report for blood, CBC, lipid, HbA1c, thyroid, LFT, KFT, urine, pathology, and biochemistry panels. discharge_summary for hospital discharge or surgery notes. vaccination_record for immunization records. Use other only when the medical file does not fit those categories.',
       },
       patient_name: {
         type: ['string', 'null'],
@@ -629,8 +625,16 @@ function buildPrompt(catalog: CatalogRow[]): string {
   }));
 
   return [
-    'Classify whether this file is a medical record for HealthFolio, then extract lab-report readings when present.',
+    'Classify whether this file is a medical record for HealthFolio, assign document_kind, then extract lab-report readings when present.',
     'Set medical_document to false when the file is not medical. For non-medical files, return no readings and add a short warning.',
+    'Choose document_kind from the visible document, not from the filename alone:',
+    '- prescription: Rx, doctor prescriptions, medicine lists, and dosage instructions such as tab, cap, syrup, OD, BD, TDS, or sig.',
+    '- imaging_report: CT, MRI, X-ray, ultrasound or USG, PET, DEXA, mammogram, ECG, echo, and other radiology or scan reports.',
+    '- lab_report: blood reports, CBC, lipid profile, HbA1c, thyroid or TSH, LFT, KFT, urine, pathology, and biochemistry panels.',
+    '- discharge_summary: hospital discharge summaries and surgery or operative notes.',
+    '- vaccination_record: immunization or vaccine records.',
+    '- other: only for medical notes that do not fit the categories above.',
+    'Do not put prescriptions, scans, or blood reports in other.',
     'For medical records, return only readings that match one of the allowed catalog ids.',
     'Extract the patient/person name if it is explicitly printed on the report.',
     'Extract the hospital, laboratory, or institution name and the doctor/clinician name when explicitly printed.',
@@ -699,7 +703,7 @@ async function extractWithOpenAI(
         content: [
           {
             type: 'input_text',
-            text: 'You extract structured numeric lab readings from medical report files. You never provide medical advice.',
+            text: 'You classify medical records and extract structured numeric lab readings when present. You never provide medical advice.',
           },
         ],
       },
@@ -869,11 +873,15 @@ async function processDocumentOcr(
   if (extraction.ordering_physician) {
     updatePayload.orderingPhysician = extraction.ordering_physician;
   }
-  // Preserve the upload-time filename/category hint when OCR cannot identify
-  // a more specific medical document type.
-  if (ALL_DOC_TYPES.includes(extraction.document_kind) && extraction.document_kind !== 'other') {
-    updatePayload.docType = extraction.document_kind;
-  }
+  updatePayload.docType = resolveDocumentKind({
+    modelKind: extraction.document_kind,
+    uploadKind: finalDoc.docType,
+    fileName: finalDoc.fileUrl,
+    notes: finalDoc.notes,
+    labName: extraction.lab_name ?? finalDoc.labName,
+    extraText: extraction.warnings.join(' '),
+    readingCount: rows.length,
+  });
   const extractedDocumentDate = normalizeOptionalDate(extraction.document_date);
   if (extractedDocumentDate) updatePayload.sourceDate = extractedDocumentDate;
 
@@ -973,7 +981,7 @@ async function loadAuthorizedDocuments(
 ): Promise<DocumentRow[]> {
   const { data, error } = await admin
     .from('Document')
-    .select('id, ownerUserId, uploadedByUserId, fileUrl, fileType, docType, sourceDate, createdAt, labName, orderingPhysician')
+    .select('id, ownerUserId, uploadedByUserId, fileUrl, fileType, docType, sourceDate, createdAt, labName, orderingPhysician, notes')
     .is('deletedAt', null)
     .in('id', documentIds);
   if (error) throw error;

@@ -2414,23 +2414,22 @@ final class HealthFolioAppModel: ObservableObject {
     }
 
     private func inferRecordKind(from name: String) -> HealthRecordKind {
-        let lower = name.lowercased()
-        if lower.contains("rx") || lower.contains("prescription") || lower.contains("medicine") {
-            return .prescription
+        HealthRecordKind.infer(from: name)
+    }
+
+    func updateRecordCategory(_ record: HealthRecord, to category: HealthRecordKind) async -> Bool {
+        guard category != .all else { return false }
+        do {
+            let updated = try await supabase.updateDocumentCategory(id: record.id, category: category)
+            if let index = records.firstIndex(where: { $0.id == record.id }) {
+                records[index] = updated
+            }
+            await loadLiveData()
+            return true
+        } catch {
+            sessionMessage = friendlySessionMessage(error)
+            return false
         }
-        if lower.contains("xray") || lower.contains("x-ray") || lower.contains("ct") || lower.contains("mri") || lower.contains("scan") {
-            return .imagingReport
-        }
-        if lower.contains("vaccine") || lower.contains("vaccination") {
-            return .vaccinationRecord
-        }
-        if lower.contains("surgery") || lower.contains("discharge") {
-            return .dischargeSummary
-        }
-        if lower.contains("blood") || lower.contains("lab") || lower.contains("cbc") || lower.contains("hba1c") {
-            return .labReport
-        }
-        return .other
     }
 
     private func title(for kind: HealthRecordKind, fileName: String) -> String {

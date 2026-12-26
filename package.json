@@ -53,6 +53,7 @@
     "test:assistant-history": "swift -frontend -interpret -sdk \"$(xcrun --sdk macosx --show-sdk-path)\" -target \"$(uname -m)-apple-macosx$(sw_vers -productVersion)\" apps/mobile/ios/HealthFolio/SwiftUIPrototype/AssistantMessage.swift apps/mobile/ios/HealthFolio/SwiftUIPrototype/AssistantChatLocalStore.swift scripts/test-healthfolio-assistant-history.swift",
     "test:backend-assistant": "node scripts/test-healthfolio-backend-assistant-regressions.mjs",
     "test:record-search": "node scripts/test-healthfolio-record-search.mjs",
+    "test:document-kind": "node scripts/test-healthfolio-document-kind.mjs",
     "test:assistant-remote-models": "swift -frontend -interpret -sdk \"$(xcrun --sdk macosx --show-sdk-path)\" -target \"$(uname -m)-apple-macosx$(sw_vers -productVersion)\" apps/mobile/ios/HealthFolio/SwiftUIPrototype/AssistantRemoteModels.swift scripts/test-healthfolio-assistant-remote-models.swift",
     "test:account-deletion-harness": "node --test scripts/smoke-test-account-deletion.test.mjs",
     "test:account-deletion-live": "node scripts/smoke-test-account-deletion.mjs",

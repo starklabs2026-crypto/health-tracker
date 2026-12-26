@@ -1,6 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.58.0';
 
+import { resolveDocumentKind } from '../_shared/document-kind.ts';
 import { corsHeaders, HttpError, jsonResponse } from '../_shared/http.ts';
 
 type AppUser = {
@@ -502,7 +503,12 @@ async function uploadAttachment(
     emailIngestKey,
     fileUrl: fileKey,
     fileType: attachment.contentType,
-    docType: 'other',
+    docType: resolveDocumentKind({
+      uploadKind: 'other',
+      fileName: attachment.filename,
+      notes,
+      labName: documentName,
+    }),
     labName: documentName,
     sourceDate: new Date().toISOString(),
     notes,
