@@ -10,8 +10,12 @@ struct TrendsNativeView: View {
             LazyVStack(alignment: .leading, spacing: HealthFolioTheme.spacing) {
                 ProfileSwitcherNativeView()
 
-                if let sessionMessage = model.sessionMessage, !model.isSignedIn {
-                    AuthRequiredCard(title: "Sign in to restore trends", message: sessionMessage)
+                if let sessionMessage = model.sessionMessage, !sessionMessage.isEmpty {
+                    if model.isSignedIn {
+                        SessionStatusBanner(message: sessionMessage)
+                    } else {
+                        AuthRequiredCard(title: "Sign in to restore trends", message: sessionMessage)
+                    }
                 }
 
                 NativeSectionHeader(title: "Signals", systemImage: "waveform.path.ecg")

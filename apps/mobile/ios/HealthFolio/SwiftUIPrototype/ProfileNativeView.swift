@@ -17,6 +17,12 @@ struct ProfileNativeView: View {
     @State private var isSavingProfile = false
     @State private var pendingMergeProfile: HealthFolioProfile?
     @State private var isShowingMergeConfirmation = false
+    @State private var pendingDeleteProfile: HealthFolioProfile?
+    @State private var isShowingDeleteProfileConfirmation = false
+    @State private var isShowingAddProfile = false
+    @State private var newProfileName = ""
+    @State private var newProfileDateOfBirth: Date?
+    @State private var newProfileSex = "Not set"
     @State private var isShowingDeleteAccount = false
     @State private var isShowingChangePassword = false
     @State private var savedDraft: ProfileEditorDraft?
@@ -89,6 +95,79 @@ struct ProfileNativeView: View {
             Button("Keep editing", role: .cancel) { pendingAction = nil }
         } message: {
             Text("Your personal information and forwarding alias have not been saved.")
+        }
+        .confirmationDialog(
+            "Delete this profile?",
+            isPresented: $isShowingDeleteProfileConfirmation,
+            titleVisibility: .visible
+        ) {
+            if let profile = pendingDeleteProfile {
+                Button("Delete \(profile.displayName)", role: .destructive) {
+                    runOperation("Delete profile") {
+                        let deleted = await model.deleteManagedProfile(profile)
+                        showNotice(
+                            title: deleted ? "Profile deleted" : "Profile not deleted",
+                            message: model.sessionMessage ?? "Please try again."
+                        )
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingDeleteProfile = nil }
+        } message: {
+            if let profile = pendingDeleteProfile {
+                Text("\(profile.displayName) will be removed from this account. Records stay stored, and you can add the profile again later.")
+            }
+        }
+        .sheet(isPresented: $isShowingAddProfile) {
+            NavigationStack {
+                Form {
+                    TextField("Name", text: $newProfileName)
+                        .textContentType(.name)
+                        .textInputAutocapitalization(.words)
+                    DatePicker(
+                        "Date of birth",
+                        selection: Binding(
+                            get: { newProfileDateOfBirth ?? Calendar.current.startOfDay(for: .now) },
+                            set: { newProfileDateOfBirth = $0 }
+                        ),
+                        displayedComponents: .date
+                    )
+                    Picker("Sex", selection: $newProfileSex) {
+                        Text("Not set").tag("Not set")
+                        Text("Female").tag("Female")
+                        Text("Male").tag("Male")
+                        Text("Other").tag("Other")
+                    }
+                }
+                .navigationTitle("Add profile")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { isShowingAddProfile = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Add") {
+                            runOperation("Add profile") {
+                                let added = await model.addManagedProfile(
+                                    name: newProfileName,
+                                    dateOfBirth: newProfileDateOfBirth,
+                                    sex: newProfileSex
+                                )
+                                if added {
+                                    newProfileName = ""
+                                    newProfileDateOfBirth = nil
+                                    newProfileSex = "Not set"
+                                    isShowingAddProfile = false
+                                } else {
+                                    showNotice(title: "Profile not added", message: model.sessionMessage ?? "Please try again.")
+                                }
+                            }
+                        }
+                        .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
         .confirmationDialog(
             "Merge this profile into Me?",
@@ -259,14 +338,28 @@ struct ProfileNativeView: View {
                             pendingMergeProfile = profile
                             isShowingMergeConfirmation = true
                         }
+                    },
+                    onDelete: {
+                        confirmDiscardIfNeeded {
+                            pendingDeleteProfile = profile
+                            isShowingDeleteProfileConfirmation = true
+                        }
                     }
                 )
+            }
+            if model.isSignedIn {
+                Button {
+                    confirmDiscardIfNeeded { isShowingAddProfile = true }
+                } label: {
+                    Label("Add profile", systemImage: "person.badge.plus")
+                }
+                .disabled(isBusy)
             }
             if !model.availableProfiles.contains(where: { !$0.isPrimary }) {
                 Label("No family profiles linked", systemImage: "person.2")
                     .foregroundStyle(.secondary)
             }
-            if activeOperation == "Update family role" || activeOperation == "Merge profile" {
+            if activeOperation == "Update family role" || activeOperation == "Merge profile" || activeOperation == "Add profile" || activeOperation == "Delete profile" {
                 operationLabel(activeOperation ?? "Family profile", systemImage: "person.2")
             }
         }
@@ -643,7 +736,13 @@ struct ProfileNativeView: View {
             let url = try await model.exportHealthSummaryURL()
             openURL(url)
         } catch {
-            showNotice(title: "Export failed", message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            showNotice(
+                title: "Export failed",
+                message: HealthFolioUserFacingCopy.sanitized(
+                    (error as? LocalizedError)?.errorDescription ?? error.localizedDescription,
+                    fallback: "HealthFolio could not export this summary. Please try again."
+                )
+            )
         }
     }
 
@@ -676,6 +775,7 @@ private struct ProfileManagementRow: View {
     let onSelect: () -> Void
     let onRoleChange: (FamilyProfileRole) -> Void
     let onMergeIntoPrimary: () -> Void
+    let onDelete: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -722,6 +822,13 @@ private struct ProfileManagementRow: View {
                 Menu {
                     Section("Review") {
                         Button(role: .destructive) {
+                            onDelete()
+                        } label: {
+                            Label("Delete profile", systemImage: "trash")
+                        }
+                        .disabled(isBusy)
+
+                        Button {
                             onMergeIntoPrimary()
                         } label: {
                             Label("Merge into Me", systemImage: "person.crop.circle.badge.arrow.forward")

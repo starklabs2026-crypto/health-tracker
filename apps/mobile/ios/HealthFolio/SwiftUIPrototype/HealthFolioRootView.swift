@@ -227,6 +227,12 @@ struct HealthFolioRootView: View {
             }
             .tag(HealthFolioTab.assistant)
         }
+        .onAppear {
+            HealthFolioTelemetry.screen(selectedTab == .today ? "today" : String(describing: selectedTab))
+        }
+        .onChange(of: selectedTab) { tab in
+            HealthFolioTelemetry.screen(String(describing: tab))
+        }
     }
 
     private func handlePendingAuthCallbacks() async {

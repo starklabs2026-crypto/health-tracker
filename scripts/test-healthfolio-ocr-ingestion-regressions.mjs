@@ -23,6 +23,26 @@ const appModel = read(
 
 assert.match(
   ocrFunction,
+  /gpt-6\.1-terra/,
+  'OCR must default to the current visual extraction model.',
+);
+assert.match(
+  ocrFunction,
+  /reasoning:\s*\{\s*effort:\s*OPENAI_OCR_REASONING_EFFORT\s*\}/,
+  'OCR requests must send a reasoning effort.',
+);
+assert.doesNotMatch(
+  ocrFunction,
+  /temperature/,
+  'OCR reasoning requests must omit temperature.',
+);
+assert.match(
+  ocrFunction,
+  /store:\s*false/,
+  'OCR requests must keep store false.',
+);
+assert.match(
+  ocrFunction,
   /body\.wait\s*===\s*true/,
   'OCR must reserve inline processing for callers that explicitly request wait=true.',
 );
@@ -180,8 +200,28 @@ assert.match(
 );
 assert.match(
   ocrFunction,
-  /extraction\.document_kind !== 'other'/,
-  'OCR must not overwrite a useful upload category with the generic other category.',
+  /resolveDocumentKind\(/,
+  'OCR must resolve a canonical document category after extraction.',
+);
+assert.match(
+  ocrFunction,
+  /uploadKind: finalDoc\.docType/,
+  'OCR must keep a useful upload category when extraction cannot identify a more specific type.',
+);
+assert.match(
+  ocrFunction,
+  /prescription: Rx, doctor prescriptions/,
+  'OCR prompt must classify prescriptions explicitly.',
+);
+assert.match(
+  ocrFunction,
+  /imaging_report: CT, MRI, X-ray/,
+  'OCR prompt must classify scans and imaging explicitly.',
+);
+assert.match(
+  ocrFunction,
+  /lab_report: blood reports, CBC/,
+  'OCR prompt must classify blood and lab reports explicitly.',
 );
 assert.match(
   ocrFunction,
@@ -192,6 +232,26 @@ assert.match(
   nativeApi,
   /recordTitle\(for: document[\s\S]*parts\.joined\(separator: " · "\)/,
   'Records must display institution, category/date, and physician metadata when available.',
+);
+assert.match(
+  ocrFunction,
+  /ocrError: userFacingOcrError\(error\)/,
+  'OCR failures persisted for the app must use user-safe copy.',
+);
+assert.doesNotMatch(
+  ocrFunction,
+  /OpenAI OCR failed/,
+  'OCR must not persist provider error payloads for the app to display.',
+);
+assert.match(
+  nativeError,
+  /HealthFolioUserFacingCopy\.ocrFailure/,
+  'The native client must sanitize OCR errors before showing them.',
+);
+assert.doesNotMatch(
+  nativeError,
+  /Supabase could not/,
+  'User-facing native errors must not name the backend vendor.',
 );
 
 console.log('OCR ingestion regression checks passed.');

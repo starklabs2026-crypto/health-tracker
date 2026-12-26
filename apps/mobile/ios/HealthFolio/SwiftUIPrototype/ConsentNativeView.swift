@@ -37,7 +37,7 @@ struct ConsentNativeView: View {
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(HealthFolioTheme.blue)
                     .frame(width: 44, height: 44)
-                    .background(HealthFolioTheme.blueSoft, in: RoundedRectangle(cornerRadius: 8))
+                    .background(HealthFolioTheme.blueSoft, in: RoundedRectangle(cornerRadius: 14))
                     .accessibilityHidden(true)
 
                 Text("HealthFolio")
@@ -89,9 +89,9 @@ struct ConsentNativeView: View {
             }
         }
         .padding(20)
-        .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(HealthFolioTheme.border, lineWidth: 1)
         }
     }
@@ -99,7 +99,7 @@ struct ConsentNativeView: View {
     private var acknowledgementSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle(isOn: $hasAcknowledgedConsent) {
-                Text("I agree to Focal Labs processing my account and health data, including using AI to extract information from my records and answer Assistant questions.")
+                Text("I agree to Focal Labs processing my account and health data, including sending files and Assistant questions to an outside AI provider.")
                     .font(.body)
                     .foregroundStyle(HealthFolioTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -136,7 +136,7 @@ struct ConsentNativeView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .frame(maxWidth: .infinity, minHeight: 54)
-                .background(HealthFolioTheme.blue, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(HealthFolioTheme.blue, in: RoundedRectangle(cornerRadius: HealthFolioTheme.controlRadius, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(!hasAcknowledgedConsent || model.isRecordingConsent)
@@ -168,6 +168,6 @@ struct ConsentNativeView: View {
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 44)
-        .background(HealthFolioTheme.blueSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(HealthFolioTheme.blueSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

@@ -178,7 +178,10 @@ struct DoctorShareNativeView: View {
     }
 
     private func friendlyMessage(_ error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        HealthFolioUserFacingCopy.sanitized(
+            (error as? LocalizedError)?.errorDescription ?? error.localizedDescription,
+            fallback: "HealthFolio could not update this share. Please try again."
+        )
     }
 }
 
@@ -324,7 +327,10 @@ private struct CreateDoctorShareView: View {
             )
             dismiss()
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            errorMessage = HealthFolioUserFacingCopy.sanitized(
+                (error as? LocalizedError)?.errorDescription ?? error.localizedDescription,
+                fallback: "HealthFolio could not create this share. Please try again."
+            )
         }
     }
 }

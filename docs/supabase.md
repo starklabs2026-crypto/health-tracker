@@ -95,7 +95,10 @@ For Supabase Edge Functions, set:
 
 ```bash
 npx --yes supabase@2.101.0 secrets set OPENAI_API_KEY=sk-...
-npx --yes supabase@2.101.0 secrets set OPENAI_OCR_MODEL=gpt-4.1-mini
+npx --yes supabase@2.101.0 secrets set OPENAI_OCR_MODEL=gpt-6.1-terra
+npx --yes supabase@2.101.0 secrets set OPENAI_OCR_REASONING_EFFORT=low
+npx --yes supabase@2.101.0 secrets set ASSISTANT_MODEL=gpt-6.2-sol
+npx --yes supabase@2.101.0 secrets set ASSISTANT_REASONING_EFFORT=low
 npx --yes supabase@2.101.0 secrets set DOCUMENT_BUCKET=medical-documents
 ```
 

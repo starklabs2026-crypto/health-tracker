@@ -30,7 +30,11 @@ const clearAssistantHistoryBlock = appModel.slice(
 assert.equal(packageJson.scripts['test:backend-assistant'], 'node scripts/test-healthfolio-backend-assistant-regressions.mjs');
 
 assert.match(shared, /ASSISTANT_MODEL/);
+assert.match(shared, /gpt-6\.2-sol/);
+assert.match(shared, /reasoningEffort/);
 assert.match(shared, /ASSISTANT_SYSTEM_PROMPT/);
+assert.match(responseFunction, /reasoning:\s*\{\s*effort:\s*config\.reasoningEffort\s*\}/);
+assert.doesNotMatch(responseFunction, /temperature/);
 assert.match(shared, /assistantErrorResponse/);
 assert.match(shared, /responseSchemaVersion/);
 assert.match(configFunction, /auth\.getUser\(token\)/);
@@ -66,5 +70,9 @@ assert.match(clearAssistantHistoryBlock, /assistantResponseTask\?\.cancel\(\)/);
 assert.match(clearAssistantHistoryBlock, /isAssistantThinking = false/);
 assert.doesNotMatch(nativeConfig, /OPENAI_API_KEY/i);
 assert.doesNotMatch(nativeConfig, /ASSISTANT_SYSTEM_PROMPT/i);
+
+const httpShared = read('supabase/functions/_shared/http.ts');
+assert.match(httpShared, /HealthFolio could not complete this request/);
+assert.doesNotMatch(httpShared, /error instanceof Error \? error\.message/);
 
 console.log('Backend Assistant contract and profile-scope checks passed.');

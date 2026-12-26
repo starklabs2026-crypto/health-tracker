@@ -7,7 +7,7 @@ import {
 } from '@medical-tracker/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -24,16 +24,18 @@ import {
   TopBar,
 } from '../../src/components/healthfolio';
 import { listDocuments, listFamilyMembers } from '../../src/lib/api/endpoints';
+import { documentMatchesQuery, documentSearchText } from '../../src/lib/documentSearch';
+import { trackEvent } from '../../src/lib/telemetry';
 import { useProfileStore } from '../../src/lib/profile/profileStore';
 import { colors, spacing } from '../../src/theme/tokens';
 
 const DOC_TYPE_LABELS: Record<DocType, string> = {
-  [DocType.LabReport]: 'Blood work',
-  [DocType.Prescription]: 'Prescription',
-  [DocType.ImagingReport]: 'X-ray / CT / MRI',
+  [DocType.LabReport]: 'Lab reports',
+  [DocType.Prescription]: 'Prescriptions',
+  [DocType.ImagingReport]: 'Scans and imaging',
   [DocType.DischargeSummary]: 'Surgery',
-  [DocType.VaccinationRecord]: 'Vaccine',
-  [DocType.Other]: 'Document',
+  [DocType.VaccinationRecord]: 'Vaccination',
+  [DocType.Other]: 'Other reports',
 };
 
 const STATUS_LABELS: Record<OcrStatus, string> = {
@@ -72,9 +74,9 @@ const CATEGORY_OPTIONS: ReadonlyArray<{
   tone: 'active' | 'amber' | 'blue' | 'green' | 'neutral';
 }> = [
   { label: 'All', value: 'all', tone: 'active' },
-  { label: 'Blood', value: DocType.LabReport, tone: 'blue' },
-  { label: 'Rx', value: DocType.Prescription, tone: 'green' },
-  { label: 'Imaging', value: DocType.ImagingReport, tone: 'blue' },
+  { label: 'Reports', value: DocType.LabReport, tone: 'blue' },
+  { label: 'Prescriptions', value: DocType.Prescription, tone: 'green' },
+  { label: 'Scans', value: DocType.ImagingReport, tone: 'blue' },
   { label: 'Surgery', value: DocType.DischargeSummary, tone: 'neutral' },
   { label: 'Vaccines', value: DocType.VaccinationRecord, tone: 'neutral' },
   { label: 'Other', value: DocType.Other, tone: 'neutral' },
@@ -92,17 +94,12 @@ function matchesCategory(docType: DocType, filter: CategoryFilter): boolean {
 }
 
 function toSearchableText(item: DocumentSummary): string {
-  return [
+  return documentSearchText(
+    item,
     documentTitle(item),
-    DOC_TYPE_LABELS[item.docType as DocType] ?? item.docType,
-    item.labName ?? '',
-    item.notes ?? '',
-    item.sourceDate,
-    new Date(item.sourceDate).toLocaleDateString(),
     STATUS_LABELS[item.ocrStatus as OcrStatus] ?? item.ocrStatus,
-  ]
-    .join(' ')
-    .toLowerCase();
+    DOC_TYPE_LABELS[item.docType as DocType] ?? item.docType,
+  );
 }
 
 function forwardedFilename(notes?: string | null): string | null {
@@ -203,9 +200,13 @@ export default function DocumentsScreen() {
       if (!matchesFilter(item.ocrStatus as OcrStatus, filter)) return false;
       if (!matchesCategory(item.docType as DocType, category)) return false;
       if (!normalizedQuery) return true;
-      return toSearchableText(item).includes(normalizedQuery);
+      return documentMatchesQuery(toSearchableText(item), normalizedQuery);
     });
   }, [category, docs, filter, query]);
+
+  useEffect(() => {
+    if (query.trim()) trackEvent('search_used', { screen: 'records' });
+  }, [query]);
 
   return (
     <AppScroll

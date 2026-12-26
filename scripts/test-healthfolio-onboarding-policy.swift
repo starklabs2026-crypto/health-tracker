@@ -70,6 +70,16 @@ struct HealthFolioOnboardingPolicyTests {
             failures: &failures
         )
 
+        expect(
+            DashboardRefreshFailurePolicy.shouldResetToSignedOut(
+                wasSignedIn: true,
+                hadUsableSessionBeforeRefresh: true,
+                errorRequiresFreshSignIn: true
+            ),
+            "a signed-in dashboard must sign out when the session is gone",
+            failures: &failures
+        )
+
         if failures.isEmpty {
             print("HealthFolio onboarding policy tests passed.")
         } else {

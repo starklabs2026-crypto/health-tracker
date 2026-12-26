@@ -40,6 +40,7 @@ import {
 import axios from 'axios';
 import { File as ExpoFile } from 'expo-file-system';
 
+import { resolveClientDocType } from '../documentKind';
 import { supabase } from '../supabase/client';
 import { api } from './client';
 
@@ -125,7 +126,11 @@ function mapDocument(row: DocumentRow): Document {
     uploadedByUserId: row.uploadedByUserId,
     fileUrl: row.fileUrl ?? null,
     fileType: row.fileType,
-    docType: row.docType,
+    docType: resolveClientDocType({
+      documentType: row.docType,
+      notes: row.notes,
+      labName: row.labName,
+    }),
     sourceDate: row.sourceDate,
     labName: row.labName ?? null,
     orderingPhysician: row.orderingPhysician ?? null,
@@ -145,7 +150,11 @@ function mapDocument(row: DocumentRow): Document {
 function mapDocumentSummary(row: DocumentSummary): DocumentSummary {
   return {
     id: row.id,
-    docType: row.docType,
+    docType: resolveClientDocType({
+      documentType: row.docType,
+      notes: row.notes,
+      labName: row.labName,
+    }),
     sourceDate: row.sourceDate,
     labName: row.labName ?? null,
     notes: row.notes ?? null,

@@ -90,6 +90,11 @@ final class HealthFolioAppModel: ObservableObject {
     private var assistantResponseTask: Task<Void, Never>?
     private var dashboardGeneration = UUID()
     private var dashboardLoadID: UUID?
+    private var pendingDashboardRefresh = false
+    private var pendingDashboardRefreshShowsMessage = true
+    private let maxConcurrentUploads = 2
+    private var activeUploadIDs: Set<UUID> = []
+    private var pendingUploadIDs: [UUID] = []
     private var assistantConfigTask: Task<Void, Never>?
     private var assistantConfigLoadedAt: Date?
 
@@ -97,7 +102,7 @@ final class HealthFolioAppModel: ObservableObject {
         [
             AssistantMessage(
                 role: .assistant,
-                text: "Ask about records, abnormal markers, prescriptions, imaging, or what changed recently. I will stay grounded in your uploaded documents."
+                text: "Ask about records, abnormal markers, prescriptions, imaging, or what changed recently. Answers stay based on your uploaded documents."
             )
         ]
     }
@@ -356,7 +361,14 @@ final class HealthFolioAppModel: ObservableObject {
     }
 
     func loadLiveData(showMissingSessionMessage: Bool = true) async {
-        guard dashboardLoadID == nil, !isSwitchingProfile, !isLoadingData else { return }
+        if dashboardLoadID != nil {
+            pendingDashboardRefresh = true
+            if showMissingSessionMessage {
+                pendingDashboardRefreshShowsMessage = true
+            }
+            return
+        }
+        guard !isSwitchingProfile, !isLoadingData else { return }
         let generation = dashboardGeneration
         let loadID = UUID()
         dashboardLoadID = loadID
@@ -367,12 +379,19 @@ final class HealthFolioAppModel: ObservableObject {
             if dashboardLoadID == loadID {
                 dashboardLoadID = nil
                 isLoadingData = false
+                if pendingDashboardRefresh {
+                    pendingDashboardRefresh = false
+                    let showMessage = pendingDashboardRefreshShowsMessage
+                    pendingDashboardRefreshShowsMessage = true
+                    Task { await self.loadLiveData(showMissingSessionMessage: showMessage) }
+                }
             }
         }
         do {
             let snapshot = try await supabase.loadDashboard(activeProfileId: activeProfileId)
             guard dashboardGeneration == generation else { return }
             try await finishAuthenticatedFlow(snapshot, acceptedConsentSource: nil)
+            HealthFolioTelemetry.identify(userId: snapshot.signedInProfile.id)
         } catch {
             guard dashboardGeneration == generation, !isCancelledRequest(error) else { return }
             if isAccountDeletionPending, accountDeletionMayHaveCompleted(error) {
@@ -559,6 +578,7 @@ final class HealthFolioAppModel: ObservableObject {
 
     func signOut() async {
         await discardLocalAccountData()
+        HealthFolioTelemetry.identify(userId: nil)
         resetSignedOutState(message: "Signed out.")
         hasBootstrapped = true
         await supabase.signOut()
@@ -727,6 +747,10 @@ final class HealthFolioAppModel: ObservableObject {
         careItems = []
         profile = HealthFolioProfile.signedOut
         sessionMessage = message
+        pendingDashboardRefresh = false
+        pendingDashboardRefreshShowsMessage = true
+        activeUploadIDs.removeAll()
+        pendingUploadIDs.removeAll()
     }
 
     private func discardLocalAccountData() async {
@@ -834,6 +858,60 @@ final class HealthFolioAppModel: ObservableObject {
         }
     }
 
+    func addManagedProfile(name: String, dateOfBirth: Date?, sex: String?) async -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSignedIn else {
+            sessionMessage = "Sign in before adding a profile."
+            return false
+        }
+        guard !trimmed.isEmpty else {
+            sessionMessage = "Enter a name for the new profile."
+            return false
+        }
+        do {
+            let profileId = try await supabase.createManagedProfile(
+                name: trimmed,
+                dateOfBirth: dateOfBirth,
+                sex: sex
+            )
+            HealthFolioTelemetry.capture("profile_added")
+            await loadLiveData()
+            if let created = availableProfiles.first(where: { $0.id == profileId }) {
+                await selectProfile(created)
+            }
+            sessionMessage = "\(trimmed) was added."
+            return true
+        } catch {
+            sessionMessage = friendlySessionMessage(error)
+            return false
+        }
+    }
+
+    func deleteManagedProfile(_ selected: HealthFolioProfile) async -> Bool {
+        guard isSignedIn else {
+            sessionMessage = "Sign in before deleting a profile."
+            return false
+        }
+        guard !selected.isPrimary, let linkId = selected.familyLinkId else {
+            sessionMessage = "The main profile cannot be deleted here."
+            return false
+        }
+        do {
+            try await supabase.deleteManagedProfile(linkId: linkId)
+            HealthFolioTelemetry.capture("profile_deleted")
+            if profile.id == selected.id, let primary = availableProfiles.first(where: \.isPrimary) ?? signedInProfile {
+                await selectProfile(primary)
+            } else {
+                await loadLiveData()
+            }
+            sessionMessage = "\(selected.displayName) was deleted."
+            return true
+        } catch {
+            sessionMessage = friendlySessionMessage(error)
+            return false
+        }
+    }
+
     func mergeProfile(_ source: HealthFolioProfile, into target: HealthFolioProfile) async -> Bool {
         guard isSignedIn else {
             sessionMessage = "Sign in before resolving profile duplicates."
@@ -893,9 +971,7 @@ final class HealthFolioAppModel: ObservableObject {
         updateUpload(item.id, status: .queued, progress: 0.08, message: "Queued for \(targetName)")
         markDocumentUploading(item.localRecordId, message: "Retry queued for \(targetName). HealthFolio will extract markers from the original file.")
 
-        Task {
-            await processUpload(item.id)
-        }
+        startUpload(item.id)
     }
 
     func removeUpload(_ item: NativeUploadItem) {
@@ -922,10 +998,19 @@ final class HealthFolioAppModel: ObservableObject {
         status: NativeRecordStatus
     ) -> [HealthRecord] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return records.filter { record in
+        return scopedRecords.filter { record in
             let categoryMatches = category == .all || record.category == category
             let statusMatches = status == .all || record.status == status
-            let searchMatches = trimmed.isEmpty || searchableText(for: record).localizedStandardContains(trimmed)
+            let searchMatches = HealthFolioRecordSearch.matches(
+                query: trimmed,
+                title: record.title,
+                subtitle: record.subtitle,
+                category: record.category,
+                statusLabel: record.status.label,
+                fileName: record.fileName,
+                notes: record.notes,
+                metricNames: record.metrics.map(\.name)
+            )
             return categoryMatches && statusMatches && searchMatches
         }
     }
@@ -1063,9 +1148,7 @@ final class HealthFolioAppModel: ObservableObject {
         )
         records.insert(record, at: 0)
 
-        Task {
-            await processUpload(upload.id)
-        }
+        startUpload(upload.id)
     }
 
     private func enqueueFailedUpload(
@@ -1266,6 +1349,7 @@ final class HealthFolioAppModel: ObservableObject {
         assistantMessages.append(AssistantMessage(role: .user, text: boundedQuestion))
         persistAssistantMessages()
         isAssistantThinking = true
+        HealthFolioTelemetry.capture("assistant_message_sent")
         let questionProfileKey = assistantHistoryProfileKey
         let targetProfileId = activeProfileId ?? profile.id
 
@@ -1427,6 +1511,7 @@ final class HealthFolioAppModel: ObservableObject {
         let generation = dashboardGeneration
         let previousConsent = consentStatus
         let sameAccount = signedInProfile?.id == snapshot.signedInProfile.id
+        HealthFolioTelemetry.identify(userId: snapshot.signedInProfile.id)
         do {
             if let acceptedConsentSource {
                 let recordedConsent = try await supabase.recordCurrentConsent(
@@ -1553,16 +1638,18 @@ final class HealthFolioAppModel: ObservableObject {
             await loadLiveData()
         } catch let NativeSupabaseError.uploadProcessing(documentId, message) {
             guard isCurrentUpload() else { return }
-            updateUpload(uploadId, status: .failed, progress: 1, message: message, documentId: documentId)
-            markDocumentFailed(documentId, message: message)
-            lastUploadError = message
+            let safeMessage = HealthFolioUserFacingCopy.sanitized(message, fallback: "The file was uploaded, but HealthFolio could not finish processing it. Tap Retry to try again.")
+            updateUpload(uploadId, status: .failed, progress: 1, message: safeMessage, documentId: documentId)
+            markDocumentFailed(documentId, message: safeMessage)
+            lastUploadError = safeMessage
             await loadLiveData()
         } catch let NativeSupabaseError.ocrProcessing(documentId, message) {
             guard isCurrentUpload() else { return }
             cleanupStagedFile(upload.fileURL)
-            updateUpload(uploadId, status: .failed, progress: 1, message: message, documentId: documentId)
+            let safeMessage = HealthFolioUserFacingCopy.ocrFailure(message)
+            updateUpload(uploadId, status: .failed, progress: 1, message: safeMessage, documentId: documentId)
             clearUploadFileURL(uploadId)
-            lastUploadError = message
+            lastUploadError = safeMessage
             await loadLiveData()
         } catch {
             guard isCurrentUpload() else { return }
@@ -1735,6 +1822,31 @@ final class HealthFolioAppModel: ObservableObject {
         return normalizedUploadFailureCopy(message)
     }
 
+    private func startUpload(_ uploadId: UUID) {
+        guard !activeUploadIDs.contains(uploadId), !pendingUploadIDs.contains(uploadId) else { return }
+        if activeUploadIDs.count >= maxConcurrentUploads {
+            pendingUploadIDs.append(uploadId)
+            updateUpload(uploadId, status: .queued, progress: 0.08, message: "Waiting for an earlier upload to finish")
+            return
+        }
+        activeUploadIDs.insert(uploadId)
+        Task {
+            await processUpload(uploadId)
+            if uploads.first(where: { $0.id == uploadId })?.status == .analyzed {
+                HealthFolioTelemetry.capture("document_uploaded")
+            }
+            finishUploadSlot(uploadId)
+        }
+    }
+
+    private func finishUploadSlot(_ uploadId: UUID) {
+        activeUploadIDs.remove(uploadId)
+        while activeUploadIDs.count < maxConcurrentUploads, !pendingUploadIDs.isEmpty {
+            let next = pendingUploadIDs.removeFirst()
+            startUpload(next)
+        }
+    }
+
     private func normalizedUploadFailureCopy(_ raw: String) -> String {
         let message = raw.replacingOccurrences(of: "null", with: "missing value")
         if message.localizedCaseInsensitiveContains("unsupported_document")
@@ -1742,7 +1854,7 @@ final class HealthFolioAppModel: ObservableObject {
             || message.localizedCaseInsensitiveContains("not a medical record") {
             return "This file does not look like a medical record."
         }
-        return message
+        return HealthFolioUserFacingCopy.ocrFailure(message)
     }
 
     private func friendlySessionMessage(_ error: Error) -> String {
@@ -1800,7 +1912,10 @@ final class HealthFolioAppModel: ObservableObject {
             || message.localizedCaseInsensitiveContains("invalid_client") {
             return "This sign-in provider is not fully configured yet."
         }
-        return message.isEmpty ? "Could not sign in. Please try again." : message
+        return HealthFolioUserFacingCopy.sanitized(
+            message,
+            fallback: "Could not sign in. Please try again."
+        )
     }
 
     private func isValidEmail(_ email: String) -> Bool {
@@ -1882,7 +1997,7 @@ final class HealthFolioAppModel: ObservableObject {
         }
 
         if AssistantQuestionPolicy.containsAnyTerm(["upload", "add record", "ocr"], in: lower) {
-            return ("Open Records, tap Add, then import from Files, Photos, or Prescription. The upload goes to \(activeProfileName) and uses the live Supabase OCR function.", [])
+            return ("Open Records, tap Add, then import from Files, Photos, or Prescription. The upload goes to \(activeProfileName) and HealthFolio reads the file.", [])
         }
 
         let relevant = relevantRecords(for: lower, limit: 3)
@@ -2299,23 +2414,22 @@ final class HealthFolioAppModel: ObservableObject {
     }
 
     private func inferRecordKind(from name: String) -> HealthRecordKind {
-        let lower = name.lowercased()
-        if lower.contains("rx") || lower.contains("prescription") || lower.contains("medicine") {
-            return .prescription
+        HealthRecordKind.infer(from: name)
+    }
+
+    func updateRecordCategory(_ record: HealthRecord, to category: HealthRecordKind) async -> Bool {
+        guard category != .all else { return false }
+        do {
+            let updated = try await supabase.updateDocumentCategory(id: record.id, category: category)
+            if let index = records.firstIndex(where: { $0.id == record.id }) {
+                records[index] = updated
+            }
+            await loadLiveData()
+            return true
+        } catch {
+            sessionMessage = friendlySessionMessage(error)
+            return false
         }
-        if lower.contains("xray") || lower.contains("x-ray") || lower.contains("ct") || lower.contains("mri") || lower.contains("scan") {
-            return .imagingReport
-        }
-        if lower.contains("vaccine") || lower.contains("vaccination") {
-            return .vaccinationRecord
-        }
-        if lower.contains("surgery") || lower.contains("discharge") {
-            return .dischargeSummary
-        }
-        if lower.contains("blood") || lower.contains("lab") || lower.contains("cbc") || lower.contains("hba1c") {
-            return .labReport
-        }
-        return .other
     }
 
     private func title(for kind: HealthRecordKind, fileName: String) -> String {
@@ -2323,18 +2437,6 @@ final class HealthFolioAppModel: ObservableObject {
             return fileName
         }
         return kind.fullLabel
-    }
-
-    private func searchableText(for record: HealthRecord) -> String {
-        [
-            record.title,
-            record.subtitle,
-            record.category.fullLabel,
-            record.status.label,
-            record.fileName,
-            record.notes,
-            record.metrics.map(\.name).joined(separator: " ")
-        ].joined(separator: " ")
     }
 
     private func statusRank(_ status: HealthMetric.Status) -> Int {

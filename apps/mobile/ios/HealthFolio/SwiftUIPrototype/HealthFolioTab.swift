@@ -13,7 +13,7 @@ enum HealthFolioTab: Hashable {
         case .records: "Records"
         case .trends: "Trends"
         case .care: "Care"
-        case .assistant: "AI"
+        case .assistant: "Assistant"
         }
     }
 

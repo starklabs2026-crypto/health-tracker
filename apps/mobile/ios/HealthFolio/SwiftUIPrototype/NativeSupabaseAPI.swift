@@ -332,7 +332,8 @@ actor NativeSupabaseAPI {
             ownerUserId: ownerUserId,
             uploaderUserId: appUser.id,
             mimeType: mime,
-            kind: inferKind(from: fileURL.lastPathComponent),
+            kind: HealthRecordKind.infer(from: fileURL.lastPathComponent),
+            originalFileName: fileURL.lastPathComponent,
             session: session
         )
         return try await uploadExistingDocument(
@@ -470,7 +471,7 @@ actor NativeSupabaseAPI {
         }
         return .ocrProcessing(
             documentId: documentId,
-            message: document.ocrError ?? "OCR could not read this file. Tap Retry to run OCR again."
+            message: HealthFolioUserFacingCopy.ocrFailure(document.ocrError)
         )
     }
 
@@ -789,6 +790,51 @@ actor NativeSupabaseAPI {
         return try decoder.decode(ManagedProfileMergeResult.self, from: data)
     }
 
+    func createManagedProfile(name: String, dateOfBirth: Date?, sex: String?) async throws -> String {
+        let session = try await authenticatedSession()
+        var body: [String: Any] = [
+            "p_name": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "p_units_preference": "metric",
+            "p_residency_region": "US"
+        ]
+        if let dateOfBirth {
+            body["p_dob"] = ISO8601DateFormatter().string(from: dateOfBirth)
+        } else {
+            body["p_dob"] = NSNull()
+        }
+        if let sex, let backendSex = HealthFolioProfile.backendSex(for: sex) {
+            body["p_sex"] = backendSex
+        } else {
+            body["p_sex"] = NSNull()
+        }
+        let data = try await request(
+            path: "/rest/v1/rpc/create_managed_profile",
+            method: "POST",
+            session: session,
+            body: body
+        )
+        if let profileId = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\" \n")) ,
+           !profileId.isEmpty {
+            return profileId
+        }
+        throw NativeSupabaseError.backend("HealthFolio could not add this profile. Please try again.")
+    }
+
+    func deleteManagedProfile(linkId: String) async throws {
+        let session = try await authenticatedSession()
+        _ = try await request(
+            path: "/rest/v1/FamilyLink",
+            method: "PATCH",
+            session: session,
+            queryItems: [URLQueryItem(name: "id", value: "eq.\(linkId)")],
+            body: [
+                "status": "revoked",
+                "revokedAt": ISO8601DateFormatter().string(from: Date())
+            ]
+        )
+    }
+
     func updateProfile(
         _ profile: HealthFolioProfile,
         name: String,
@@ -830,6 +876,23 @@ actor NativeSupabaseAPI {
             status: profile.status,
             familyLinkId: profile.familyLinkId,
             roleRaw: profile.roleRaw
+        )
+    }
+
+    func updateDocumentCategory(id: UUID, category: HealthRecordKind) async throws -> HealthRecord {
+        let session = try await authenticatedSession()
+        let document = try await updateDocument(
+            id.uuidString.lowercased(),
+            body: ["docType": category.storedDocumentType],
+            session: session
+        )
+        let detail = try await getDocument(id: document.id, session: session)
+        return makeRecord(
+            document: detail.document,
+            readings: detail.readings,
+            fallbackFileName: fileName(from: detail.document),
+            fallbackSource: sourceLabel(for: detail.document),
+            fileKey: storagePath(from: detail.document.fileUrl)
         )
     }
 
@@ -903,14 +966,13 @@ actor NativeSupabaseAPI {
     private func session(fromCallbackURL url: URL, codeVerifier: String?) async throws -> NativeSupabaseSession {
         let params = callbackParams(from: url)
         if AuthCallback.isExpiredOrUsedLink(params) {
-            let description = params["error_description"] ?? params["error"] ?? "Email link is invalid or has expired"
-            throw NativeSupabaseError.recoveryLinkExpired(description)
+            throw NativeSupabaseError.recoveryLinkExpired("This reset link is invalid or has expired. Send a new link and open the newest email.")
         }
         if let errorDescription = params["error_description"], !errorDescription.isEmpty {
-            throw NativeSupabaseError.backend(errorDescription)
+            throw NativeSupabaseError.backend(HealthFolioUserFacingCopy.sanitized(errorDescription, fallback: "Sign-in could not be completed. Please try again."))
         }
         if let error = params["error"], !error.isEmpty {
-            throw NativeSupabaseError.backend(error)
+            throw NativeSupabaseError.backend(HealthFolioUserFacingCopy.sanitized(error, fallback: "Sign-in could not be completed. Please try again."))
         }
         if let accessToken = params["access_token"], !accessToken.isEmpty {
             let expiresAt: TimeInterval?
@@ -1151,6 +1213,7 @@ actor NativeSupabaseAPI {
         uploaderUserId: String,
         mimeType: String,
         kind: HealthRecordKind,
+        originalFileName: String,
         session: NativeSupabaseSession
     ) async throws -> DocumentRow {
         let data = try await request(
@@ -1166,7 +1229,7 @@ actor NativeSupabaseAPI {
                 "sourceDate": isoString(Date()),
                 "labName": NSNull(),
                 "orderingPhysician": NSNull(),
-                "notes": NSNull(),
+                "notes": "Original file: \(originalFileName)",
                 "ocrStatus": "pending_upload",
                 "ocrProgress": 0,
                 "ocrStage": "awaiting_upload"
@@ -1226,7 +1289,7 @@ actor NativeSupabaseAPI {
         )
         let response = try decoder.decode(OCRInvocationResponse.self, from: data)
         if let failed = response.documents.first(where: { $0.documentId == documentId && $0.status == "failed" }) {
-            throw NativeSupabaseError.backend(failed.error ?? "OCR could not read this file.")
+            throw NativeSupabaseError.backend(HealthFolioUserFacingCopy.ocrFailure(failed.error))
         }
     }
 
@@ -1334,7 +1397,7 @@ actor NativeSupabaseAPI {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         components.path = path
         components.queryItems = queryItems.isEmpty ? nil : queryItems
-        guard let url = components.url else { throw NativeSupabaseError.backend("Invalid Supabase URL.") }
+        guard let url = components.url else { throw NativeSupabaseError.backend("HealthFolio could not start this request.") }
 
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -1368,7 +1431,7 @@ actor NativeSupabaseAPI {
             (data, response) = try await performDataRequest(request, retryTransientFailure: shouldRetryTransientFailure)
         }
         guard let http = response as? HTTPURLResponse else {
-            throw NativeSupabaseError.backend("Supabase did not return a valid response.")
+            throw NativeSupabaseError.backend("HealthFolio did not get a valid response. Please try again.")
         }
         guard 200..<300 ~= http.statusCode else {
             throw NativeSupabaseError.http(
@@ -1427,7 +1490,7 @@ actor NativeSupabaseAPI {
             return row
         }
         let rows = try decoder.decode([T].self, from: data)
-        guard let first = rows.first else { throw NativeSupabaseError.backend("Supabase returned no rows.") }
+        guard let first = rows.first else { throw NativeSupabaseError.backend("HealthFolio could not load this record. Please try again.") }
         return first
     }
 
@@ -1462,7 +1525,7 @@ actor NativeSupabaseAPI {
             score: score(valueCount: readings.count, trust: trust, reviewCount: reviewCount),
             trust: trust,
             source: fallbackSource,
-            category: kind(for: document.docType ?? "other"),
+            category: resolvedKind(for: document, fallbackFileName: fallbackFileName),
             status: recordStatus(for: document),
             sourceDate: sourceDate,
             valueCount: readings.count,
@@ -1604,7 +1667,7 @@ actor NativeSupabaseAPI {
                 }
             }
         }
-        return "Supabase request failed with status \(statusCode)."
+        return "HealthFolio could not complete this request. Please try again."
     }
 
     private func cleanedBackendMessage(_ message: String, statusCode: Int) -> String {
@@ -1617,7 +1680,7 @@ actor NativeSupabaseAPI {
         if message.localizedCaseInsensitiveContains("row-level security") {
             return "This profile does not have permission for that data."
         }
-        return message.replacingOccurrences(of: "null", with: "missing value")
+        return HealthFolioUserFacingCopy.sanitized(message)
     }
 
     private func callbackParams(from url: URL) -> [String: String] {
@@ -1740,7 +1803,7 @@ actor NativeSupabaseAPI {
     }
 
     private func subtitle(for document: DocumentRow, fallbackSource: String) -> String {
-        var parts = [kind(for: document.docType ?? "other").fullLabel]
+        var parts = [resolvedKind(for: document, fallbackFileName: fileName(from: document)).fullLabel]
         parts.append(shortDate(document.sourceDate ?? document.createdAt))
         if let physician = document.orderingPhysician?.trimmingCharacters(in: .whitespacesAndNewlines),
            !physician.isEmpty {
@@ -1825,22 +1888,19 @@ actor NativeSupabaseAPI {
         }
     }
 
-    private func title(for docType: String, fileName: String) -> String {
-        let kind = kind(for: docType)
-        return kind == .other ? fileName : kind.fullLabel
-    }
-
     private func recordTitle(for document: DocumentRow, fallbackFileName: String) -> String {
         if let institution = document.labName?.trimmingCharacters(in: .whitespacesAndNewlines),
            !institution.isEmpty {
             return institution
         }
-        return title(for: document.docType ?? "other", fileName: fallbackFileName)
+        let kind = resolvedKind(for: document, fallbackFileName: fallbackFileName)
+        return kind == .other ? fallbackFileName : kind.fullLabel
     }
 
     private func displayTitle(for document: DocumentRow, fallbackFileName: String) -> String {
         if let labName = document.labName, !labName.isEmpty { return labName }
-        return title(for: document.docType ?? "other", fileName: fallbackFileName)
+        let kind = resolvedKind(for: document, fallbackFileName: fallbackFileName)
+        return kind == .other ? fallbackFileName : kind.fullLabel
     }
 
     private func sourceLabel(for document: DocumentRow) -> String {
@@ -1853,7 +1913,7 @@ actor NativeSupabaseAPI {
 
     private func fileName(from document: DocumentRow) -> String {
         guard let fileUrl = document.fileUrl, !fileUrl.isEmpty else {
-            return "\(kind(for: document.docType ?? "other").fullLabel).pdf"
+            return "\(HealthRecordKind.fromDocumentType(document.docType).fullLabel).pdf"
         }
         if let url = URL(string: fileUrl), let last = url.pathComponents.last, !last.isEmpty {
             return last
@@ -1910,36 +1970,17 @@ actor NativeSupabaseAPI {
         return "pdf"
     }
 
-    private func kind(for docType: String) -> HealthRecordKind {
-        switch docType {
-        case "lab_report": .labReport
-        case "prescription": .prescription
-        case "imaging_report": .imagingReport
-        case "discharge_summary": .dischargeSummary
-        case "vaccination_record": .vaccinationRecord
-        default: .other
-        }
+    private func resolvedKind(for document: DocumentRow, fallbackFileName: String) -> HealthRecordKind {
+        HealthRecordKind.resolved(
+            documentType: document.docType,
+            fileName: fallbackFileName,
+            notes: document.notes ?? "",
+            labName: document.labName
+        )
     }
 
     private func docType(for kind: HealthRecordKind) -> String {
-        switch kind {
-        case .labReport: "lab_report"
-        case .prescription: "prescription"
-        case .imagingReport: "imaging_report"
-        case .dischargeSummary: "discharge_summary"
-        case .vaccinationRecord: "vaccination_record"
-        default: "other"
-        }
-    }
-
-    private func inferKind(from fileName: String) -> HealthRecordKind {
-        let lower = fileName.lowercased()
-        if lower.contains("rx") || lower.contains("prescription") || lower.contains("medicine") { return .prescription }
-        if lower.contains("xray") || lower.contains("x-ray") || lower.contains("ct") || lower.contains("mri") || lower.contains("scan") { return .imagingReport }
-        if lower.contains("vaccine") || lower.contains("vaccination") { return .vaccinationRecord }
-        if lower.contains("surgery") || lower.contains("discharge") { return .dischargeSummary }
-        if lower.contains("blood") || lower.contains("lab") || lower.contains("cbc") || lower.contains("hba1c") { return .labReport }
-        return .other
+        kind.storedDocumentType
     }
 
     private func validateUploadFile(_ fileURL: URL) throws -> String {

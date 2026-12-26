@@ -9,12 +9,30 @@ export type AssistantConfig = {
   version: string;
   enabled: boolean;
   model: string;
+  reasoningEffort: string;
   maxQuestionCharacters: number;
   maxOutputTokens: number;
   requestTimeoutMs: number;
   systemPrompt: string;
   responseSchemaVersion: '1';
 };
+
+const ASSISTANT_REASONING_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+
+function envValue(...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = Deno.env.get(key)?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+export function assistantReasoningEffort(raw = envValue('ASSISTANT_REASONING_EFFORT', 'OPENAI_ASSISTANT_REASONING_EFFORT')): string {
+  const value = raw?.trim().toLowerCase() || 'low';
+  // gpt-6.2-sol rejects reasoning.effort "none".
+  if (value === 'none' || value === 'minimal') return 'low';
+  return ASSISTANT_REASONING_EFFORTS.has(value) ? value : 'low';
+}
 
 export const ASSISTANT_SAFETY_PROMPT = [
   'You are the HealthFolio medical-records assistant.',
@@ -45,13 +63,14 @@ export function assistantConfig(): AssistantConfig {
   return {
     version: Deno.env.get('ASSISTANT_CONFIG_VERSION')?.trim() || '1',
     enabled: Deno.env.get('ASSISTANT_ENABLED') !== 'false',
-    model: Deno.env.get('ASSISTANT_MODEL')?.trim() || 'gpt-4.1-mini',
+    model: envValue('ASSISTANT_MODEL', 'OPENAI_ASSISTANT_MODEL') || 'gpt-6.2-sol',
+    reasoningEffort: assistantReasoningEffort(),
     maxQuestionCharacters: positiveInteger(
       Deno.env.get('ASSISTANT_MAX_QUESTION_CHARACTERS'),
       2000,
       4000,
     ),
-    maxOutputTokens: positiveInteger(Deno.env.get('ASSISTANT_MAX_OUTPUT_TOKENS'), 1200, 4000),
+    maxOutputTokens: positiveInteger(Deno.env.get('ASSISTANT_MAX_OUTPUT_TOKENS'), 4000, 8000),
     requestTimeoutMs: positiveInteger(
       Deno.env.get('ASSISTANT_REQUEST_TIMEOUT_MS'),
       45_000,

@@ -26,11 +26,15 @@ struct TodayNativeView: View {
 
                 TodayProfileContextCard(openProfile: openProfile)
 
-                if let sessionMessage = model.sessionMessage, !model.isSignedIn {
-                    AuthRequiredCard(
-                        title: "Sign in to sync records",
-                        message: sessionMessage
-                    )
+                if let sessionMessage = model.sessionMessage, !sessionMessage.isEmpty {
+                    if model.isSignedIn {
+                        SessionStatusBanner(message: sessionMessage)
+                    } else {
+                        AuthRequiredCard(
+                            title: "Sign in to sync records",
+                            message: sessionMessage
+                        )
+                    }
                 }
 
                 if model.latestMetrics.isEmpty, model.isSignedIn {

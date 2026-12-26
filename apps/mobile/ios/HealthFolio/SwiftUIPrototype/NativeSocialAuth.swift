@@ -130,7 +130,10 @@ enum NativeSocialAuth {
             return "\(provider) sign-in was cancelled."
         }
         let message = error.localizedDescription
-        return message.isEmpty ? "Could not sign in with \(provider)." : message
+        return HealthFolioUserFacingCopy.sanitized(
+            message,
+            fallback: "Could not sign in with \(provider)."
+        )
     }
 }
 
@@ -165,9 +168,7 @@ private final class NativeAppleSignInCoordinator: NSObject, ASAuthorizationContr
     }
 
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        return activeScene?.windows.first { $0.isKeyWindow } ?? activeScene?.windows.first ?? UIWindow()
+        UIApplication.shared.healthFolioPresentationAnchor()
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
@@ -211,7 +212,7 @@ private final class NativeAppleSignInCoordinator: NSObject, ASAuthorizationContr
             finish(throwing: NativeSupabaseError.backend("Apple sign-in was cancelled."))
             return
         }
-        finish(throwing: NativeSupabaseError.backend(error.localizedDescription))
+        finish(throwing: NativeSupabaseError.backend(HealthFolioUserFacingCopy.sanitized(error.localizedDescription, fallback: "Apple sign-in could not be completed. Please try again.")))
     }
 
     private func finish(returning result: NativeAppleSignInResult) {

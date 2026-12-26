@@ -11,7 +11,7 @@ struct AssistantNativeView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     assistantHeader
 
                     ForEach(model.assistantMessages) { message in
@@ -177,9 +177,9 @@ struct AssistantNativeView: View {
                     .disabled(isComposerDisabled)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 12)
-                    .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 8))
+                    .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(HealthFolioTheme.border, lineWidth: 1)
                     }
 
@@ -203,7 +203,7 @@ struct AssistantNativeView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Text("AI can make mistakes. It does not replace clinician advice.")
+            Text("Assistant can make mistakes. Check important details with your clinician.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -2,6 +2,8 @@ import SwiftUI
 
 struct EmptyRecordsState: View {
     let searchText: String
+    var title: String? = nil
+    var emptyMessage: String? = nil
 
     var body: some View {
         VStack(spacing: 10) {
@@ -12,7 +14,7 @@ struct EmptyRecordsState: View {
                 .background(HealthFolioTheme.blue.opacity(0.12), in: Circle())
                 .accessibilityHidden(true)
 
-            Text("No matching records")
+            Text(resolvedTitle)
                 .font(.headline)
                 .foregroundStyle(HealthFolioTheme.ink)
 
@@ -27,9 +29,14 @@ struct EmptyRecordsState: View {
         .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: HealthFolioTheme.cardRadius))
     }
 
+    private var resolvedTitle: String {
+        if let title, !title.isEmpty { return title }
+        return searchText.isEmpty ? "No records yet" : "No matching records"
+    }
+
     private var message: String {
         if searchText.isEmpty {
-            return "Uploaded records and reports will appear here."
+            return emptyMessage ?? "Uploaded records and reports will appear here."
         }
         return "Try another report name, lab, or status."
     }

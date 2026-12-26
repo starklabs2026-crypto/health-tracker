@@ -7,6 +7,7 @@ import {
   markUploaded,
   uploadToPresignedUrl,
 } from '../api/endpoints';
+import { inferDocTypeFromText } from '../documentKind';
 import { queryClient } from '../query';
 
 export type UploadQueueStatus = 'queued' | 'uploading' | 'processing' | 'analyzed' | 'failed';
@@ -69,21 +70,7 @@ function queueErrorMessage(error: unknown): string {
 }
 
 export function inferDocTypeForFile(name: string, mimeType: string): DocType {
-  const text = `${name} ${mimeType}`.toLowerCase();
-  if (/\b(rx|prescription|medication|medicine|script)\b/.test(text)) return DocType.Prescription;
-  if (/\b(x[-\s]?ray|ct|mri|scan|radiology|ultrasound|sonography|imaging)\b/.test(text)) {
-    return DocType.ImagingReport;
-  }
-  if (/\b(discharge|surgery|surgical|operative|operation|procedure)\b/.test(text)) {
-    return DocType.DischargeSummary;
-  }
-  if (/\b(vaccine|vaccination|immunization|immunisation)\b/.test(text)) {
-    return DocType.VaccinationRecord;
-  }
-  if (/\b(blood|cbc|lipid|thyroid|hba1c|glucose|lab|pathology|biomarker)\b/.test(text)) {
-    return DocType.LabReport;
-  }
-  return DocType.Other;
+  return inferDocTypeFromText(`${name} ${mimeType}`);
 }
 
 function statusFromOcrState(status: OcrStatus): UploadQueueStatus {

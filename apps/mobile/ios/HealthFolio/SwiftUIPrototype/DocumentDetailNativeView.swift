@@ -13,32 +13,44 @@ struct DocumentDetailNativeView: View {
     @State private var openMessage: String?
     @State private var previewMessage: String?
     @State private var assignmentMessage: String?
+    @State private var categoryMessage: String?
     @State private var selectedProfileId = ""
+    @State private var selectedCategory = HealthRecordKind.other
     @State private var isPreparingOriginal = false
     @State private var isOpening = false
     @State private var isReassigning = false
+    @State private var isUpdatingCategory = false
+
+    private var displayedRecord: HealthRecord {
+        model.records.first(where: { $0.id == record.id }) ?? record
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: HealthFolioTheme.spacing) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(record.title)
+                        Text(displayedRecord.title)
                             .font(.largeTitle.bold())
-                        Text(record.subtitle)
+                        Text(displayedRecord.subtitle)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                        Text(displayedRecord.category.fullLabel)
+                            .font(.caption.bold())
+                            .foregroundStyle(HealthFolioTheme.blue)
                     }
                     Spacer()
-                    Text(record.status.label)
+                    Text(displayedRecord.status.label)
                         .font(.caption.bold())
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(record.status.tint.opacity(0.12), in: Capsule())
-                        .foregroundStyle(record.status.tint)
+                        .background(displayedRecord.status.tint.opacity(0.12), in: Capsule())
+                        .foregroundStyle(displayedRecord.status.tint)
                 }
 
-                DocumentScoreCard(record: record)
+                DocumentScoreCard(record: displayedRecord)
+
+                categorySection
 
                 if model.availableProfiles.count > 1 {
                     profileAssignmentSection
@@ -104,13 +116,55 @@ struct DocumentDetailNativeView: View {
         .task(id: record.id) {
             await prepareOriginalFile()
         }
-        .onAppear(perform: resetAssignmentDraft)
+        .onAppear {
+            resetAssignmentDraft()
+            selectedCategory = displayedRecord.category
+        }
         .onChange(of: record.id) { _ in
             resetAssignmentDraft()
+            selectedCategory = displayedRecord.category
         }
-        .sheet(item: $quickLookFile) { file in
-            QuickLookPreview(url: file.url)
-                .ignoresSafeArea()
+        .onChange(of: displayedRecord.category) { category in
+            selectedCategory = category
+        }
+        .fullScreenCover(item: $quickLookFile) { file in
+            DocumentFileViewer(url: file.url) {
+                quickLookFile = nil
+            }
+        }
+    }
+
+    private var categorySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            NativeSectionHeader(title: "Category", systemImage: displayedRecord.category.symbol)
+            VStack(alignment: .leading, spacing: 12) {
+                LabeledContent("Current", value: displayedRecord.category.fullLabel)
+
+                Picker("Category", selection: $selectedCategory) {
+                    ForEach(HealthRecordKind.assignableCases) { category in
+                        Text(category.fullLabel).tag(category)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                Button {
+                    Task { await saveCategory() }
+                } label: {
+                    Label(isUpdatingCategory ? "Saving" : "Save category", systemImage: "tag")
+                }
+                .buttonStyle(.bordered)
+                .disabled(isUpdatingCategory || selectedCategory == displayedRecord.category)
+
+                Text("Use this if a prescription, scan, or lab report landed in the wrong list.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if let categoryMessage {
+                    InlineNotice(message: categoryMessage)
+                }
+            }
+            .padding()
+            .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: HealthFolioTheme.cardRadius))
         }
     }
 
@@ -166,6 +220,22 @@ struct DocumentDetailNativeView: View {
             selectedProfileId = current
         } else {
             selectedProfileId = model.profile.id
+        }
+    }
+
+    @MainActor
+    private func saveCategory() async {
+        guard selectedCategory != displayedRecord.category else {
+            categoryMessage = "This record is already in \(displayedRecord.category.fullLabel)."
+            return
+        }
+        isUpdatingCategory = true
+        let saved = await model.updateRecordCategory(displayedRecord, to: selectedCategory)
+        isUpdatingCategory = false
+        if saved {
+            categoryMessage = "Saved as \(selectedCategory.fullLabel)."
+        } else {
+            categoryMessage = model.sessionMessage ?? "The category could not be saved."
         }
     }
 
@@ -256,6 +326,7 @@ struct DocumentDetailNativeView: View {
     @MainActor
     private func openOriginal() async {
         if let previewFileURL {
+            HealthFolioTelemetry.capture("pdf_opened")
             quickLookFile = PreviewFile(url: previewFileURL)
             openMessage = nil
             return
@@ -280,6 +351,7 @@ struct DocumentDetailNativeView: View {
             if isPDF(url: url, metadata: fileMetadata) || isImage(metadata: fileMetadata) {
                 previewFileURL = localFile
             }
+            HealthFolioTelemetry.capture("pdf_opened")
             quickLookFile = PreviewFile(url: localFile)
             openMessage = nil
         } catch {
@@ -303,7 +375,7 @@ struct DocumentDetailNativeView: View {
             throw NativeSupabaseError.fileUnavailable
         }
         guard 200..<300 ~= http.statusCode else {
-            throw NativeSupabaseError.backend("The original file could not be downloaded from secure storage. Status \(http.statusCode).")
+            throw NativeSupabaseError.backend("The original file could not be downloaded. Try again in a moment.")
         }
 
         let downloadedData = try Data(contentsOf: downloadedURL)
@@ -482,6 +554,30 @@ private struct PDFPreview: UIViewRepresentable {
 private struct PreviewFile: Identifiable {
     let id = UUID()
     let url: URL
+}
+
+private struct DocumentFileViewer: View {
+    let url: URL
+    let onClose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            QuickLookPreview(url: url)
+                .ignoresSafeArea(edges: .bottom)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HStack {
+                        Button("Close", action: onClose)
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 16)
+                            .frame(minWidth: 72, minHeight: 44)
+                        Spacer()
+                    }
+                    .background(.bar)
+                }
+        }
+    }
 }
 
 private struct QuickLookPreview: UIViewControllerRepresentable {

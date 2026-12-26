@@ -16,11 +16,15 @@ struct RecordsNativeView: View {
             VStack(alignment: .leading, spacing: HealthFolioTheme.spacing) {
                 ProfileSwitcherNativeView()
 
-                if let sessionMessage = model.sessionMessage, !model.isSignedIn {
-                    AuthRequiredCard(
-                        title: "Sign in to restore records",
-                        message: sessionMessage
-                    )
+                if let sessionMessage = model.sessionMessage, !sessionMessage.isEmpty {
+                    if model.isSignedIn {
+                        SessionStatusBanner(message: sessionMessage)
+                    } else {
+                        AuthRequiredCard(
+                            title: "Sign in to restore records",
+                            message: sessionMessage
+                        )
+                    }
                 }
 
                 ScrollView(.horizontal) {
@@ -94,7 +98,12 @@ struct RecordsNativeView: View {
                 Button("Add record", systemImage: "plus", action: showUpload)
             }
         }
-        .searchable(text: $searchText, prompt: "Search reports")
+        .searchable(text: $searchText, prompt: "Search records")
+        .onChange(of: searchText) { value in
+            if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                HealthFolioTelemetry.capture("search_used", properties: ["screen": "records"])
+            }
+        }
         .navigationDestination(for: HealthRecord.self) { record in
             DocumentDetailNativeView(record: record)
         }
