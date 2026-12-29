@@ -272,8 +272,8 @@ export function buildMedicalContext(
     .some((name) => markerMatches(question, name))).map((entry) => entry.id));
   const requestedTypes = new Set<string>();
   const typeTerms: Record<string, string[]> = {
-    prescription: ['prescription', 'prescriptions', 'medication', 'medications', 'medicine', 'medicines', 'dose', 'dosage'],
-    imaging_report: ['imaging', 'mri', 'scan', 'x ray', 'xray', 'ultrasound', 'radiology'],
+    prescription: ['prescription', 'prescriptions', 'medication', 'medications', 'medicine', 'medicines', 'dose', 'dosage', 'rx'],
+    imaging_report: ['imaging', 'mri', 'scan', 'scans', 'x ray', 'xray', 'ultrasound', 'radiology', 'ct'],
     discharge_summary: ['discharge', 'hospitalization', 'surgery'],
     vaccination_record: ['vaccine', 'vaccines', 'vaccination', 'vaccinations'],
   };
@@ -288,10 +288,20 @@ export function buildMedicalContext(
     && Number.isFinite(Number(reading.value)));
   const relevantReadings = validReadings.filter((reading) => overview || parameterIds.has(reading.parameterId) || markerMatches(question, reading.parameterId));
   const matchingDocuments = new Set(relevantReadings.map((reading) => reading.documentId));
+  const documentMatchesQuestion = (document: DocumentRow) => {
+    const haystack = [
+      document.docType,
+      documentTypeLabel(document.docType),
+      document.labName,
+      document.orderingPhysician,
+      document.notes,
+    ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0).join(' ');
+    return matches(haystack);
+  };
   const selectedDocuments = documents.filter((document) => documentIds.has(document.id)
     && (overview
       ? requestedTypes.size === 0 || requestedTypes.has(document.docType)
-      : matchingDocuments.has(document.id) || requestedTypes.has(document.docType))).slice(0, 12);
+      : matchingDocuments.has(document.id) || requestedTypes.has(document.docType) || documentMatchesQuestion(document))).slice(0, 12);
   const selectedIds = new Set(selectedDocuments.map((document) => document.id));
   const selectedReadings = relevantReadings.filter((reading) => reading.documentId === null || selectedIds.has(reading.documentId)).slice(0, 120);
   const catalogById = new Map(catalog.map((entry) => [entry.id, entry]));

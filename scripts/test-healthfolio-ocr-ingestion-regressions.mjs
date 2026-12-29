@@ -28,8 +28,8 @@ assert.match(
 );
 assert.match(
   ocrFunction,
-  /reasoning:\s*\{\s*effort:\s*OPENAI_OCR_REASONING_EFFORT\s*\}/,
-  'OCR requests must send a reasoning effort.',
+  /supportsReasoningEffort\(OPENAI_MODEL\)[\s\S]*reasoning:\s*\{\s*effort:\s*OPENAI_OCR_REASONING_EFFORT\s*\}/,
+  'OCR requests must send a reasoning effort only for models that support it.',
 );
 assert.doesNotMatch(
   ocrFunction,
@@ -222,6 +222,21 @@ assert.match(
   ocrFunction,
   /lab_report: blood reports, CBC/,
   'OCR prompt must classify blood and lab reports explicitly.',
+);
+assert.match(
+  ocrFunction,
+  /document_summary/,
+  'OCR must request a short summary for non-lab documents.',
+);
+assert.match(
+  ocrFunction,
+  /normalizeReadingToCatalogUnit/,
+  'OCR must normalize scaled CBC units before range flags and storage.',
+);
+assert.match(
+  ocrFunction,
+  /mergeOcrSummary/,
+  'OCR must save non-lab summaries without dropping existing notes.',
 );
 assert.match(
   ocrFunction,

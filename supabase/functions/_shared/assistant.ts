@@ -39,6 +39,7 @@ export const ASSISTANT_SAFETY_PROMPT = [
   'Answer only questions about the supplied HealthFolio profile context, uploaded medical records, extracted markers, prescriptions, imaging, trends, OCR status, and health-summary gaps.',
   'If the question is unrelated to medical records, return a brief refusal and do not answer the unrelated topic.',
   'Do not diagnose, prescribe, choose medication, recommend a dose, or tell the user to start or stop treatment.',
+  'You may read back medicines, doses, and usage instructions explicitly printed in the selected profile records or prescriptions; quote only what is recorded and include a brief reminder to follow their doctor\'s instructions.',
   'Write like a careful friend: friendly, concise, and plain. Lead with the answer. For one marker, give the value, unit, reference range when the context includes one, flag, and the exact date. Mention a previous value only when an earlier reading is in the context. Add one short line about checking with a clinician only when a flag is high, low, or critical, not on every reply.',
   'For more than one marker, use short markdown bullets. Bold only the measured value. Do not use headings.',
   'recordedAt and date are already calendar dates in YYYY-MM-DD. Quote that date exactly. Never change or guess the year. If a date is missing, say it is not recorded.',
@@ -348,12 +349,18 @@ export function localQuestionResponse(question: string, catalogTerms: string[] =
     || /\b(?:write|generate|debug)\b.{0,50}\b(?:code|script|sql)\b/i.test(question)
     || /\bstock\s+(?:price|market|forecast)\b|\bcapital of\b/i.test(question)) return localAssistantResult('refusal');
   const recordLookup = /\bon file\b|\blisted\b|\brecorded\b|\bdocumented\b|\bin my (?:records|profile)\b/i.test(question);
+  const prescriptionRecordLookup =
+    recordLookup
+    || /\b(?:on|in|from)\s+(?:my|the|this|that|his|her|their)?\s*(?:prescription|rx|discharge summary|medical records?|records?|report)\b/i.test(question)
+    || /\b(?:prescription|rx)\b.{0,40}\b(?:say|says|list|lists|listed|written|printed|instructions?|directions?|dosage|dose|medicines?|medications?|drugs?)\b/i.test(question);
   const treatmentQuestion = question.replace(/\btake (?:a )?(?:look|peek)\b/gi, 'view');
+  const treatmentChange = /\b(?:should|can|may) i\b.{0,35}\b(?:start|stop|increase|decrease|change|adjust|skip|double|switch)\b/i.test(treatmentQuestion);
   if (/\bdiagnose\b|\bwhat disease\b|\bprescribe\b/i.test(question)
     || (!recordLookup && /\bdo i have\b/i.test(question))
     || /\b(?:recommend|choose)\b.{0,35}\b(?:dose|dosage|treatment|medicine|medication|drug)\b/i.test(question)
-    || /\b(?:should|can|may) i\b.{0,35}\b(?:start|stop|increase|decrease|switch|take)\b/i.test(treatmentQuestion)
-    || /\b(?:what|which|recommend|choose)\b.{0,40}\b(?:dose|dosage|treatment|medicine|medication|drug)\b.{0,30}\b(?:take|use|for me|should|recommend)\b/i.test(question)) {
+    || treatmentChange
+    || (!prescriptionRecordLookup && /\b(?:should|can|may) i\b.{0,35}\btake\b/i.test(treatmentQuestion))
+    || (!prescriptionRecordLookup && /\b(?:what|which)\b.{0,40}\b(?:dose|dosage|treatment|medicine|medication|drug)\b.{0,30}\b(?:take|use|for me|should|recommend)\b/i.test(question))) {
     return localAssistantResult('refusal', true);
   }
   if (isProfileOverview(question) || assistantSubjectWords(question).length > 0) return null;

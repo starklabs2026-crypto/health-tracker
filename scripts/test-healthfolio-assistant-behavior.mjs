@@ -450,6 +450,56 @@ test('reading a recorded prescription is not treated as a request to prescribe',
   assert.equal(h.providerRequests.length, 1);
 });
 
+test('reading medicines printed on a prescription is not a local refusal', async () => {
+  const h = await harness({
+    tables: { Document: [{ ...document('rx', 'self', 'prescription'), notes: 'OCR summary: Metformin 500 mg twice daily.' }] },
+    result: { ...answer, answer: 'The prescription lists metformin 500 mg twice daily. Follow your doctor\'s instructions.', sourceRecordIds: ['rx'] },
+  });
+  const response = await h.request({ question: 'Which medicines are on my prescription and how should I take them?' });
+  assert.equal(response.body.isRefusal, false);
+  assert.equal(h.providerRequests.length, 1);
+});
+
+test('changing a recorded prescription remains a local refusal', async () => {
+  const h = await harness({ tables: { Document: [document('rx', 'self', 'prescription')] } });
+  assert.equal((await h.request({ question: 'Should I stop taking the medicine on my prescription?' })).body.isRefusal, true);
+  assert.equal(h.providerRequests.length, 0);
+});
+
+test('CT chest questions retrieve an imaging report even before a summary is stored', async () => {
+  const h = await harness({
+    tables: {
+      Document: [{ ...document('ct-chest', 'self', 'imaging_report'), labName: 'City Imaging', notes: null }],
+      ParameterReading: [],
+    },
+    result: { ...answer, answer: 'The CT chest report is on file.', sourceRecordIds: ['ct-chest'] },
+  });
+  const response = await h.request({ question: 'What does my CT chest report show?' });
+  assert.equal(response.status, 200);
+  assert.notEqual(response.body.kind, 'insufficient_context');
+  assert.equal(h.providerRequests.length, 1);
+});
+
+test('CT chest questions retrieve the matching imaging report', async () => {
+  const h = await harness({
+    tables: {
+      Document: [{
+        ...document('ct-chest', 'self', 'imaging_report'),
+        labName: 'City Imaging',
+        notes: 'OCR summary: CT chest. No acute cardiopulmonary abnormality.',
+      }],
+      ParameterReading: [],
+    },
+    result: { ...answer, answer: 'The CT chest report says there is no acute cardiopulmonary abnormality.', sourceRecordIds: ['ct-chest'] },
+  });
+  const response = await h.request({ question: 'What does my CT chest report show?' });
+  assert.equal(response.status, 200);
+  assert.notEqual(response.body.kind, 'insufficient_context');
+  assert.equal(h.providerRequests.length, 1);
+  const context = JSON.parse(h.providerRequests[0].body.input.at(-1).content[0].text).selectedProfileMedicalContext;
+  assert.deepEqual(context.records.map((record) => record.recordId), ['ct-chest']);
+});
+
 test('preflight, method rejection, and disabled config make no provider calls', async () => {
   const h = await harness({ env: { ASSISTANT_ENABLED: 'false' } });
   assert.equal((await h.request(undefined, 'bad', 'OPTIONS')).status, 200);
