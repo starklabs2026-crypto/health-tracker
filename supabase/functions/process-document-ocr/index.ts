@@ -86,7 +86,8 @@ type OcrJobResult = {
 };
 
 const DOCUMENT_BUCKET = Deno.env.get('DOCUMENT_BUCKET') ?? 'medical-documents';
-const OPENAI_MODEL = Deno.env.get('OPENAI_OCR_MODEL')?.trim() || 'gpt-6.1-terra';
+// OPENAI_OCR_MODEL is legacy and ignored so a stale secret cannot pin OCR to an older model.
+const OPENAI_MODEL = Deno.env.get('HEALTHFOLIO_OCR_MODEL')?.trim() || 'gpt-6.1-terra';
 const OPENAI_OCR_REASONING_EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
 const OPENAI_OCR_REASONING_EFFORT = (() => {
   const value = Deno.env.get('OPENAI_OCR_REASONING_EFFORT')?.trim().toLowerCase() || 'low';

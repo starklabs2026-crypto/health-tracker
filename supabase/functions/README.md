@@ -93,7 +93,8 @@ Secrets:
 
 ```bash
 npx --yes supabase@2.101.0 secrets set OPENAI_API_KEY=sk-...
-npx --yes supabase@2.101.0 secrets set OPENAI_OCR_MODEL=gpt-6.1-terra
+npx --yes supabase@2.101.0 secrets set HEALTHFOLIO_OCR_MODEL=gpt-6.1-terra
+# OPENAI_OCR_MODEL is legacy and ignored.
 npx --yes supabase@2.101.0 secrets set OPENAI_OCR_REASONING_EFFORT=low
 npx --yes supabase@2.101.0 secrets set DOCUMENT_BUCKET=medical-documents
 ```

@@ -28,6 +28,21 @@ assert.match(
 );
 assert.match(
   ocrFunction,
+  /HEALTHFOLIO_OCR_MODEL/,
+  'OCR must read HEALTHFOLIO_OCR_MODEL for the extraction model.',
+);
+assert.doesNotMatch(
+  ocrFunction,
+  /Deno\.env\.get\('OPENAI_OCR_MODEL'\)/,
+  'OCR must ignore the legacy OPENAI_OCR_MODEL secret.',
+);
+assert.match(
+  ocrFunction,
+  /OPENAI_OCR_MODEL is legacy and ignored/,
+  'OCR must document that OPENAI_OCR_MODEL is legacy and ignored.',
+);
+assert.match(
+  ocrFunction,
   /supportsReasoningEffort\(OPENAI_MODEL\)[\s\S]*reasoning:\s*\{\s*effort:\s*OPENAI_OCR_REASONING_EFFORT\s*\}/,
   'OCR requests must send a reasoning effort only for models that support it.',
 );
