@@ -88,6 +88,7 @@ final class HealthFolioAppModel: ObservableObject {
     private var pendingConsentSource: NativeConsentSource?
     private var assistantHistoryProfileKey: String?
     private var assistantResponseTask: Task<Void, Never>?
+    private var assistantQueues = AssistantSendQueueStore()
     private var dashboardGeneration = UUID()
     private var dashboardLoadID: UUID?
     private var pendingDashboardRefresh = false
@@ -729,6 +730,7 @@ final class HealthFolioAppModel: ObservableObject {
         assistantResponseTask = nil
         assistantHistoryProfileKey = nil
         assistantMessages = Self.seedAssistantMessages()
+        assistantQueues.clearAll()
         isAssistantThinking = false
         isSignedIn = false
         activeProfileId = nil
@@ -769,6 +771,10 @@ final class HealthFolioAppModel: ObservableObject {
         AssistantChatLocalStore.clearAll()
         assistantMessages = Self.seedAssistantMessages()
         assistantHistoryProfileKey = nil
+        assistantQueues.clearAll()
+        assistantResponseTask?.cancel()
+        assistantResponseTask = nil
+        isAssistantThinking = false
         URLCache.shared.removeAllCachedResponses()
     }
 
@@ -814,7 +820,9 @@ final class HealthFolioAppModel: ObservableObject {
         assistantResponseTask?.cancel()
         assistantResponseTask = nil
         isAssistantThinking = false
+        persistAssistantMessages()
         activateAssistantHistory(for: selected.id)
+        restoreQueuedMessages(for: selected.id)
         isSwitchingProfile = true
         activeProfileId = selected.isPrimary ? nil : selected.id
         profile = selected
@@ -832,9 +840,13 @@ final class HealthFolioAppModel: ObservableObject {
             activeProfileId = previousActiveProfileId
             assistantHistoryProfileKey = previousAssistantHistoryProfileKey
             assistantMessages = previousAssistantMessages
+            restoreQueuedMessages(for: previousProfile.id)
             sessionMessage = friendlySessionMessage(error)
         }
-        if dashboardGeneration == generation { isSwitchingProfile = false }
+        if dashboardGeneration == generation {
+            isSwitchingProfile = false
+            drainAssistantQueue()
+        }
     }
 
     func updateFamilyRole(_ selected: HealthFolioProfile, role: FamilyProfileRole) async {
@@ -1337,56 +1349,55 @@ final class HealthFolioAppModel: ObservableObject {
 
     private func persistAssistantMessages() {
         guard let assistantHistoryProfileKey else { return }
-        AssistantChatLocalStore.save(assistantMessages, profileKey: assistantHistoryProfileKey)
+        let durable = assistantMessages.filter { $0.deliveryState == .sent }
+        AssistantChatLocalStore.save(durable, profileKey: assistantHistoryProfileKey)
     }
 
     func askHealthFolio(_ question: String) {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isAssistantThinking else { return }
+        guard !trimmed.isEmpty, !isSwitchingProfile else { return }
         let maxCharacters = assistantRemoteConfig?.maxQuestionCharacters ?? 2_000
         let boundedQuestion = String(trimmed.prefix(maxCharacters))
-        let previousMessages = Array(assistantMessages.suffix(10))
-        assistantMessages.append(AssistantMessage(role: .user, text: boundedQuestion))
-        persistAssistantMessages()
-        isAssistantThinking = true
-        HealthFolioTelemetry.capture("assistant_message_sent")
-        let questionProfileKey = assistantHistoryProfileKey
+        let profileKey = assistantHistoryProfileKey ?? profile.id
         let targetProfileId = activeProfileId ?? profile.id
+        guard let item = assistantQueues.enqueue(
+            text: boundedQuestion,
+            profileKey: profileKey,
+            profileId: targetProfileId
+        ) else { return }
 
-        assistantResponseTask = Task { [weak self] in
-            guard let self,
-                  !Task.isCancelled,
-                  self.assistantHistoryProfileKey == questionProfileKey else { return }
-
-            let result: (text: String, sourceRecordIds: [UUID])
-            if self.assistantRemoteConfig?.enabled == false {
-                result = (self.assistantRemoteUnavailableMessage, [])
-            } else {
-                do {
-                    let remote = try await self.supabase.requestAssistantResponse(
-                        profileId: targetProfileId,
-                        question: boundedQuestion,
-                        history: previousMessages
-                    )
-                    let sourceRecordIds: [UUID] = remote.sourceRecordIds.compactMap { (sourceId: String) -> UUID? in
-                        UUID(uuidString: sourceId)
-                    }
-                    result = (remote.answer, sourceRecordIds)
-                } catch is CancellationError {
-                    return
-                } catch {
-                    result = (self.assistantRemoteUnavailableMessage, [])
-                }
-            }
-
-            guard !Task.isCancelled, self.assistantHistoryProfileKey == questionProfileKey else { return }
-            self.assistantMessages.append(
-                AssistantMessage(role: .assistant, text: result.text, sourceRecordIds: result.sourceRecordIds)
+        assistantMessages.append(
+            AssistantMessage(
+                id: item.id,
+                role: .user,
+                text: boundedQuestion,
+                createdAt: item.createdAt,
+                deliveryState: isAssistantThinking ? .queued : .sending
             )
-            self.persistAssistantMessages()
-            self.isAssistantThinking = false
-            self.assistantResponseTask = nil
+        )
+        HealthFolioTelemetry.capture("assistant_message_sent")
+        drainAssistantQueue()
+    }
+
+    func retryAssistantMessage(_ id: UUID) {
+        guard let profileKey = assistantHistoryProfileKey else { return }
+        var retried = false
+        assistantQueues.update(profileKey) { queue in
+            retried = queue.retry(id: id) != nil
         }
+        guard retried, let index = assistantMessages.firstIndex(where: { $0.id == id }) else { return }
+        assistantMessages[index].deliveryState = .queued
+        drainAssistantQueue()
+    }
+
+    func removeQueuedAssistantMessage(_ id: UUID) {
+        guard let profileKey = assistantHistoryProfileKey else { return }
+        var removed = false
+        assistantQueues.update(profileKey) { queue in
+            removed = queue.removeQueued(id: id)
+        }
+        guard removed else { return }
+        assistantMessages.removeAll { $0.id == id }
     }
 
     func clearAssistantHistory() {
@@ -1395,9 +1406,103 @@ final class HealthFolioAppModel: ObservableObject {
         isAssistantThinking = false
         if let assistantHistoryProfileKey {
             AssistantChatLocalStore.clear(profileKey: assistantHistoryProfileKey)
+            assistantQueues.clear(profileKey: assistantHistoryProfileKey)
         }
         assistantMessages = Self.seedAssistantMessages()
         persistAssistantMessages()
+    }
+
+    private func restoreQueuedMessages(for profileKey: String) {
+        let queued = assistantQueues.queue(for: profileKey).items(for: profileKey)
+        for item in queued where !assistantMessages.contains(where: { $0.id == item.id }) {
+            assistantMessages.append(
+                AssistantMessage(
+                    id: item.id,
+                    role: .user,
+                    text: item.text,
+                    createdAt: item.createdAt,
+                    deliveryState: item.state == .sending ? .queued : item.state
+                )
+            )
+        }
+        assistantQueues.update(profileKey) { queue in
+            for item in queue.items where item.state == .sending {
+                queue.markFailed(id: item.id)
+                _ = queue.retry(id: item.id)
+            }
+        }
+    }
+
+    private func drainAssistantQueue() {
+        guard !isAssistantThinking, !isSwitchingProfile else { return }
+        guard let profileKey = assistantHistoryProfileKey else { return }
+        guard let next = assistantQueues.queue(for: profileKey).nextToSend(for: profileKey) else { return }
+
+        var sending: AssistantQueuedItem?
+        assistantQueues.update(profileKey) { queue in
+            sending = queue.markSending(id: next.id)
+        }
+        guard let sending else { return }
+
+        if let index = assistantMessages.firstIndex(where: { $0.id == sending.id }) {
+            assistantMessages[index].deliveryState = .sending
+        }
+
+        isAssistantThinking = true
+        let previousMessages = historyBeforeQuestion(id: sending.id)
+        assistantResponseTask = Task { [weak self] in
+            guard let self else { return }
+            let result: (text: String, sourceRecordIds: [UUID], failed: Bool)
+            if self.assistantRemoteConfig?.enabled == false {
+                result = (self.assistantRemoteUnavailableMessage, [], true)
+            } else {
+                do {
+                    let remote = try await self.supabase.requestAssistantResponse(
+                        profileId: sending.profileId,
+                        question: sending.text,
+                        history: previousMessages
+                    )
+                    let sourceRecordIds: [UUID] = remote.sourceRecordIds.compactMap { (sourceId: String) -> UUID? in
+                        UUID(uuidString: sourceId)
+                    }
+                    result = (remote.answer, sourceRecordIds, false)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    result = ("Didn't send · Tap to retry", [], true)
+                }
+            }
+
+            guard !Task.isCancelled, self.assistantHistoryProfileKey == sending.profileKey else { return }
+            if result.failed {
+                self.assistantQueues.update(sending.profileKey) { $0.markFailed(id: sending.id) }
+                if let index = self.assistantMessages.firstIndex(where: { $0.id == sending.id }) {
+                    self.assistantMessages[index].deliveryState = .failed
+                }
+            } else {
+                self.assistantQueues.update(sending.profileKey) { $0.markSent(id: sending.id) }
+                if let index = self.assistantMessages.firstIndex(where: { $0.id == sending.id }) {
+                    self.assistantMessages[index].deliveryState = .sent
+                    let answer = AssistantMessage(
+                        role: .assistant,
+                        text: result.text,
+                        sourceRecordIds: result.sourceRecordIds
+                    )
+                    self.assistantMessages.insert(answer, at: index + 1)
+                }
+                self.persistAssistantMessages()
+            }
+            self.isAssistantThinking = false
+            self.assistantResponseTask = nil
+            self.drainAssistantQueue()
+        }
+    }
+
+    private func historyBeforeQuestion(id: UUID) -> [AssistantMessage] {
+        guard let index = assistantMessages.firstIndex(where: { $0.id == id }) else {
+            return Array(assistantMessages.filter { $0.deliveryState == .sent }.suffix(10))
+        }
+        return Array(assistantMessages[..<index].filter { $0.deliveryState == .sent }.suffix(10))
     }
 
     private func activateAssistantHistory(for profileKey: String) {
@@ -1405,6 +1510,7 @@ final class HealthFolioAppModel: ObservableObject {
         assistantHistoryProfileKey = profileKey
         let savedMessages = AssistantChatLocalStore.load(profileKey: profileKey)
         assistantMessages = savedMessages.isEmpty ? Self.seedAssistantMessages() : savedMessages
+        restoreQueuedMessages(for: profileKey)
     }
 
     func sourceRecords(for message: AssistantMessage) -> [HealthRecord] {

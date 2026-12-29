@@ -20,7 +20,7 @@ const nativeConfig = read('apps/mobile/ios/HealthFolio/SwiftUIPrototype/NativeSu
 const packageJson = JSON.parse(read('package.json'));
 const assistantQuestionBlock = appModel.slice(
   appModel.indexOf('func askHealthFolio'),
-  appModel.indexOf('func clearAssistantHistory')
+  appModel.indexOf('private func historyBeforeQuestion')
 );
 const clearAssistantHistoryBlock = appModel.slice(
   appModel.indexOf('func clearAssistantHistory'),

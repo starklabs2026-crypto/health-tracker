@@ -53,7 +53,7 @@
 	<key>HealthFolioURLScheme</key>
 	<string>healthfolio</string>
 	<key>CFBundleVersion</key>
-	<string>81</string>
+	<string>82</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSMinimumSystemVersion</key>
