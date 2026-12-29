@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct HealthScoreRing: View {
-    let score: Int
+    let score: Int?
 
     var body: some View {
         ZStack {
@@ -9,7 +9,7 @@ struct HealthScoreRing: View {
                 .stroke(.white.opacity(0.10), lineWidth: 12)
 
             Circle()
-                .trim(from: 0, to: CGFloat(score) / 100)
+                .trim(from: 0, to: CGFloat(score ?? 0) / 100)
                 .stroke(
                     HealthFolioTheme.green,
                     style: StrokeStyle(lineWidth: 12, lineCap: .round)
@@ -17,17 +17,23 @@ struct HealthScoreRing: View {
                 .rotationEffect(.degrees(-90))
 
             VStack(spacing: 0) {
-                Text(score, format: .number)
-                    .font(.system(.largeTitle, design: .rounded).bold())
-                    .foregroundStyle(.white)
-                Text("/100")
-                    .font(.footnote.bold())
-                    .foregroundStyle(HealthFolioTheme.green)
+                if let score {
+                    Text(score, format: .number)
+                        .font(.system(.largeTitle, design: .rounded).bold())
+                        .foregroundStyle(.white)
+                    Text("/100")
+                        .font(.footnote.bold())
+                        .foregroundStyle(HealthFolioTheme.green)
+                } else {
+                    Text("—")
+                        .font(.system(.largeTitle, design: .rounded).bold())
+                        .foregroundStyle(.white)
+                }
             }
         }
         .frame(width: 132, height: 132)
         .accessibilityLabel("Health score")
-        .accessibilityValue("\(score) out of 100")
+        .accessibilityValue(score.map { "\($0) out of 100" } ?? "Not enough data yet")
     }
 }
 

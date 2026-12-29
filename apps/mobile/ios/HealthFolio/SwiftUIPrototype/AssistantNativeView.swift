@@ -6,32 +6,33 @@ struct AssistantNativeView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var question = ""
     @State private var isShowingClearConfirmation = false
+    @State private var stickToBottom = true
+    @State private var showJumpPill = false
     @FocusState private var isComposerFocused: Bool
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     assistantHeader
 
-                    ForEach(model.assistantMessages) { message in
-                        AssistantBubble(message: message, sourceRecords: model.sourceRecords(for: message))
-                            .id(message.id)
+                    ForEach(Array(model.assistantMessages.enumerated()), id: \.element.id) { index, message in
+                        AssistantBubble(
+                            message: message,
+                            sourceRecords: model.sourceRecords(for: message),
+                            showsTimestamp: shouldShowTimestamp(at: index),
+                            onRetry: { model.retryAssistantMessage(message.id) },
+                            onRemoveQueued: { model.removeQueuedAssistantMessage(message.id) }
+                        )
+                        .id(message.id)
                     }
 
                     if model.isAssistantThinking {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Reading records")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(minHeight: 44)
-                        .accessibilityElement(children: .combine)
+                        AssistantTypingIndicator()
                     }
 
-                    if model.assistantMessages.count <= 1 && !model.isAssistantThinking {
-                        quickPrompts
+                    if showsEmptyState {
+                        emptyState
                     }
 
                     Color.clear.frame(height: 1).id("assistant-bottom")
@@ -42,10 +43,33 @@ struct AssistantNativeView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12).onChanged { value in
+                    if value.translation.height > 12 {
+                        stickToBottom = false
+                    }
+                }
+            )
             .background(HealthFolioTheme.background)
             .navigationTitle("Assistant")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+            .overlay(alignment: .bottom) {
+                if showJumpPill {
+                    Button("New message") {
+                        stickToBottom = true
+                        showJumpPill = false
+                        scrollToBottom(proxy)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(HealthFolioTheme.blue, in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(.bottom, 12)
+                    .accessibilityLabel("Jump to newest message")
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -56,7 +80,8 @@ struct AssistantNativeView: View {
                         Label("Clear conversation", systemImage: "trash")
                             .labelStyle(.iconOnly)
                     }
-                    .disabled(model.assistantMessages.count <= 1 || model.isAssistantThinking)
+                    .disabled(model.assistantMessages.count <= 1)
+                    .accessibilityLabel("Clear conversation")
                 }
             }
             .confirmationDialog("Clear this conversation?", isPresented: $isShowingClearConfirmation, titleVisibility: .visible) {
@@ -74,7 +99,7 @@ struct AssistantNativeView: View {
                             .font(.largeTitle)
                             .accessibilityHidden(true)
                         Text("Source unavailable").font(.headline)
-                        Text("This record is no longer loaded for the current profile.")
+                        Text("This record is no longer available for this profile.")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -85,15 +110,14 @@ struct AssistantNativeView: View {
                 }
             }
             .onAppear {
-                if let last = model.assistantMessages.last, model.assistantMessages.count > 1 {
-                    proxy.scrollTo(last.id, anchor: .bottom)
-                }
-            }
-            .onChange(of: model.assistantMessages.last?.id) { _ in
+                stickToBottom = true
                 scrollToBottom(proxy)
             }
+            .onChange(of: model.assistantMessages.last?.id) { _ in
+                handleNewContent(proxy)
+            }
             .onChange(of: model.isAssistantThinking) { thinking in
-                if thinking { scrollToBottom(proxy) }
+                if thinking { handleNewContent(proxy) }
             }
         }
     }
@@ -125,7 +149,7 @@ struct AssistantNativeView: View {
                 .accessibilityElement(children: .combine)
             }
 
-            Text("Based on uploaded records and extracted readings. No diagnosis or medication dosing.")
+            Text("Answers use your uploaded records. This is not a diagnosis.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -133,53 +157,66 @@ struct AssistantNativeView: View {
         }
     }
 
-    private var quickPrompts: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Suggested questions")
-                .font(.subheadline.bold())
+    private var showsEmptyState: Bool {
+        model.assistantMessages.count <= 1 && !model.isAssistantThinking
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Ask about your records")
+                .font(.headline)
+            Text(model.records.isEmpty
+                 ? "You can start with a question even before the first upload."
+                 : "Try one of these, or type your own question.")
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .padding(.bottom, 8)
-            ForEach(HealthFolioPreviewData.prompts) { prompt in
-                Button { ask(prompt.body, clearsComposer: false) } label: {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(prompt.title).font(.subheadline.bold())
-                            Text(prompt.body)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            FlexibleChipWrap(items: suggestedQuestions) { prompt in
+                Button { ask(prompt, clearsComposer: false) } label: {
+                    Text(prompt)
+                        .font(.subheadline)
+                        .foregroundStyle(HealthFolioTheme.ink)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
+                        .background(HealthFolioTheme.card, in: Capsule())
+                        .overlay {
+                            Capsule().stroke(HealthFolioTheme.border, lineWidth: 1)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.up.left")
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.vertical, 12)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(isComposerDisabled)
-                Divider()
+                .disabled(model.isSwitchingProfile)
+                .accessibilityLabel(prompt)
             }
         }
+    }
+
+    private var suggestedQuestions: [String] {
+        [
+            "What can you help me with?",
+            "Add a prescription",
+            "Explain a lab term",
+            model.records.isEmpty ? "How do I upload a report?" : "Which results need my attention?"
+        ]
     }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .bottom, spacing: 10) {
                 TextField("Ask about your records", text: $question, axis: .vertical)
-                    .lineLimit(1...(dynamicTypeSize.isAccessibilitySize ? 3 : 5))
+                    .lineLimit(1...(dynamicTypeSize.isAccessibilitySize ? 4 : 5))
                     .focused($isComposerFocused)
                     .textFieldStyle(.plain)
                     .textInputAutocapitalization(.sentences)
                     .accessibilityLabel("Message to HealthFolio Assistant")
-                    .disabled(isComposerDisabled)
+                    .disabled(model.isSwitchingProfile)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 12)
-                    .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 8))
+                    .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(HealthFolioTheme.border, lineWidth: 1)
                     }
 
@@ -194,6 +231,8 @@ struct AssistantNativeView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
+                .accessibilityLabel("Send message")
+                .accessibilityHint(canSend ? "Sends this message" : "Type a message to send")
             }
 
             if cleanQuestion.count > maximumQuestionCharacters {
@@ -203,14 +242,14 @@ struct AssistantNativeView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Text("AI can make mistakes. It does not replace clinician advice.")
+            Text("Assistant can make mistakes. Check important details with your clinician.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
-        .padding(.bottom, 8)
+        .padding(.bottom, 12)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(.regularMaterial)
@@ -218,7 +257,6 @@ struct AssistantNativeView: View {
     }
 
     private var cleanQuestion: String { question.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var isComposerDisabled: Bool { model.isAssistantThinking || model.isSwitchingProfile }
     private var maximumQuestionCharacters: Int { model.assistantRemoteConfig?.maxQuestionCharacters ?? 2_000 }
     private var statsLayout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
@@ -226,7 +264,7 @@ struct AssistantNativeView: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
     }
     private var canSend: Bool {
-        !cleanQuestion.isEmpty && cleanQuestion.count <= maximumQuestionCharacters && !isComposerDisabled
+        !cleanQuestion.isEmpty && cleanQuestion.count <= maximumQuestionCharacters && !model.isSwitchingProfile
     }
 
     private func sendQuestion() {
@@ -236,10 +274,27 @@ struct AssistantNativeView: View {
 
     private func ask(_ text: String, clearsComposer: Bool) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !isComposerDisabled, !trimmed.isEmpty, trimmed.count <= maximumQuestionCharacters else { return }
+        guard !model.isSwitchingProfile, !trimmed.isEmpty, trimmed.count <= maximumQuestionCharacters else { return }
         model.askHealthFolio(trimmed)
         if clearsComposer { question = "" }
-        dismissKeyboard()
+        stickToBottom = true
+        showJumpPill = false
+    }
+
+    private func shouldShowTimestamp(at index: Int) -> Bool {
+        guard index > 0 else { return true }
+        let current = model.assistantMessages[index]
+        let previous = model.assistantMessages[index - 1]
+        return current.createdAt.timeIntervalSince(previous.createdAt) > 300
+            || !Calendar.current.isDate(current.createdAt, inSameDayAs: previous.createdAt)
+    }
+
+    private func handleNewContent(_ proxy: ScrollViewProxy) {
+        if stickToBottom {
+            scrollToBottom(proxy)
+        } else {
+            showJumpPill = true
+        }
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
@@ -265,6 +320,19 @@ private struct AssistantStat: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(value) \(label)")
+    }
+}
+
+private struct FlexibleChipWrap<Item: Hashable, Content: View>: View {
+    let items: [Item]
+    let content: (Item) -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(items, id: \.self) { item in
+                content(item)
+            }
+        }
     }
 }
 

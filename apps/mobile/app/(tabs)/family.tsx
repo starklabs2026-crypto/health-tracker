@@ -27,6 +27,7 @@ import {
   updateManagedProfile,
 } from '../../src/lib/api/endpoints';
 import { useProfileStore } from '../../src/lib/profile/profileStore';
+import { trackEvent } from '../../src/lib/telemetry';
 import { colors, spacing } from '../../src/theme/tokens';
 
 const BLOOD_GROUP_OPTIONS = Object.values(BloodGroup);
@@ -92,6 +93,7 @@ export default function FamilyScreen() {
     onSuccess: async ({ profileId }) => {
       await qc.invalidateQueries({ queryKey: ['family'] });
       setActiveProfile(profileId, name.trim());
+      trackEvent('profile_added');
       resetForm();
       setShowCreate(false);
     },
@@ -169,6 +171,7 @@ export default function FamilyScreen() {
           if (activeProfileId === link.memberUserId) {
             setActiveProfile(null, null);
           }
+          trackEvent('profile_deleted');
           revokeMutation.mutate(link.id);
         },
       },

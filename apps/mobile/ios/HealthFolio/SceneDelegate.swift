@@ -15,6 +15,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       return
     }
 
+    HealthFolioTelemetry.start()
     let window = UIWindow(windowScene: windowScene)
     window.rootViewController = UIHostingController(rootView: HealthFolioRootView(appLock: appLock))
     self.window = window

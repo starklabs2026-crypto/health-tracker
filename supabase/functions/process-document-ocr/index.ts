@@ -1,6 +1,12 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.58.0';
 
+import {
+  ALL_DOC_TYPES,
+  resolveDocumentKind,
+} from '../_shared/document-kind.ts';
+import { mergeOcrSummary } from '../_shared/ocr-summary.ts';
+import { normalizeReadingToCatalogUnit } from '../_shared/reading-units.ts';
 import { corsHeaders, errorResponse, HttpError, jsonResponse } from '../_shared/http.ts';
 
 declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
@@ -27,6 +33,7 @@ type DocumentRow = {
   createdAt: string;
   labName: string | null;
   orderingPhysician: string | null;
+  notes: string | null;
 };
 
 type CatalogRow = {
@@ -65,6 +72,7 @@ type OcrResult = {
   document_date: string | null;
   lab_name: string | null;
   ordering_physician: string | null;
+  document_summary: string | null;
   readings: OcrReading[];
   warnings: string[];
 };
@@ -78,7 +86,16 @@ type OcrJobResult = {
 };
 
 const DOCUMENT_BUCKET = Deno.env.get('DOCUMENT_BUCKET') ?? 'medical-documents';
-const OPENAI_MODEL = Deno.env.get('OPENAI_OCR_MODEL') ?? 'gpt-4.1-mini';
+// OPENAI_OCR_MODEL is legacy and ignored so a stale secret cannot pin OCR to an older model.
+const OPENAI_MODEL = Deno.env.get('HEALTHFOLIO_OCR_MODEL')?.trim() || 'gpt-6.1-terra';
+const OPENAI_OCR_REASONING_EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
+const OPENAI_OCR_REASONING_EFFORT = (() => {
+  const value = Deno.env.get('OPENAI_OCR_REASONING_EFFORT')?.trim().toLowerCase() || 'low';
+  return OPENAI_OCR_REASONING_EFFORTS.has(value) ? value : 'low';
+})();
+function supportsReasoningEffort(model: string): boolean {
+  return /^(?:o[1-9]|gpt-5|gpt-6)/.test(model.trim().toLowerCase());
+}
 const OPENAI_REQUEST_TIMEOUT_MS = 120_000;
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
@@ -86,15 +103,6 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 const INTERNAL_FUNCTION_SECRET = Deno.env.get('INTERNAL_FUNCTION_SECRET');
 const DEFAULT_MANAGED_PROFILE_DOB = '1900-01-01T00:00:00.000Z';
 const UNSUPPORTED_DOCUMENT_MESSAGE = 'This file does not look like a medical record.';
-const ALL_DOC_TYPES = [
-  'lab_report',
-  'prescription',
-  'imaging_report',
-  'discharge_summary',
-  'vaccination_record',
-  'other',
-];
-
 class UnsupportedDocumentError extends Error {
   constructor() {
     super(UNSUPPORTED_DOCUMENT_MESSAGE);
@@ -525,6 +533,7 @@ function ocrJsonSchema(parameterIds: string[]) {
       'document_date',
       'lab_name',
       'ordering_physician',
+      'document_summary',
       'readings',
       'warnings',
     ],
@@ -536,9 +545,9 @@ function ocrJsonSchema(parameterIds: string[]) {
       },
       document_kind: {
         type: 'string',
-        enum: ALL_DOC_TYPES,
+        enum: [...ALL_DOC_TYPES],
         description:
-          'Best matching medical document kind. Use other for medical notes that do not fit the named categories, or for non-medical files.',
+          'Best matching medical document kind. prescription for Rx, medicine lists, and dosage instructions. imaging_report for CT, MRI, X-ray, ultrasound, PET, DEXA, mammogram, ECG, echo, and other radiology reports. lab_report for blood, CBC, lipid, HbA1c, thyroid, LFT, KFT, urine, pathology, and biochemistry panels. discharge_summary for hospital discharge or surgery notes. vaccination_record for immunization records. Use other only when the medical file does not fit those categories.',
       },
       patient_name: {
         type: ['string', 'null'],
@@ -557,6 +566,11 @@ function ocrJsonSchema(parameterIds: string[]) {
         type: ['string', 'null'],
         description:
           'Ordering, referring, treating, or reporting doctor/clinician name if explicitly printed; otherwise null.',
+      },
+      document_summary: {
+        type: ['string', 'null'],
+        description:
+          'Short plain-text summary for non-lab documents. For imaging, quote the impression or findings. For prescriptions, list printed medicines and directions. Return null for lab reports or when nothing useful is printed.',
       },
       readings: {
         type: 'array',
@@ -624,8 +638,17 @@ function buildPrompt(catalog: CatalogRow[]): string {
   }));
 
   return [
-    'Classify whether this file is a medical record for HealthFolio, then extract lab-report readings when present.',
+    'Classify whether this file is a medical record for HealthFolio, assign document_kind, then extract lab-report readings when present.',
     'Set medical_document to false when the file is not medical. For non-medical files, return no readings and add a short warning.',
+    'Choose document_kind from the visible document, not from the filename alone:',
+    '- prescription: Rx, doctor prescriptions, medicine lists, and dosage instructions such as tab, cap, syrup, OD, BD, TDS, or sig.',
+    '- imaging_report: CT, MRI, X-ray, ultrasound or USG, PET, DEXA, mammogram, ECG, echo, and other radiology or scan reports.',
+    '- lab_report: blood reports, CBC, lipid profile, HbA1c, thyroid or TSH, LFT, KFT, urine, pathology, and biochemistry panels.',
+    '- discharge_summary: hospital discharge summaries and surgery or operative notes.',
+    '- vaccination_record: immunization or vaccine records.',
+    '- other: only for medical notes that do not fit the categories above.',
+    'Do not put prescriptions, scans, or blood reports in other.',
+    'For prescriptions, imaging, discharge summaries, vaccination records, and other non-lab documents, set document_summary to a short plain-text recap of what is printed: imaging impression or findings, or prescription medicines with directions. Keep it under 800 characters. Use null for lab reports.',
     'For medical records, return only readings that match one of the allowed catalog ids.',
     'Extract the patient/person name if it is explicitly printed on the report.',
     'Extract the hospital, laboratory, or institution name and the doctor/clinician name when explicitly printed.',
@@ -687,13 +710,16 @@ async function extractWithOpenAI(
   const body = {
     model: OPENAI_MODEL,
     store: false,
+    ...(supportsReasoningEffort(OPENAI_MODEL)
+      ? { reasoning: { effort: OPENAI_OCR_REASONING_EFFORT } }
+      : {}),
     input: [
       {
         role: 'system',
         content: [
           {
             type: 'input_text',
-            text: 'You extract structured numeric lab readings from medical report files. You never provide medical advice.',
+            text: 'You classify medical records and extract structured numeric lab readings when present. You never provide medical advice.',
           },
         ],
       },
@@ -735,17 +761,34 @@ async function extractWithOpenAI(
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('OpenAI OCR timed out. Please retry this document.');
+      throw new Error('OCR timed out. Tap Retry to try this document again.');
     }
     throw error;
   } finally {
     clearTimeout(timeout);
   }
 
-  const payload = (await response.json()) as Record<string, unknown>;
+  const rawBody = await response.text();
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = JSON.parse(rawBody) as Record<string, unknown>;
+  } catch {
+    payload = {};
+  }
   if (!response.ok) {
-    const message = JSON.stringify(payload).slice(0, 500);
-    throw new Error(`OpenAI OCR failed: ${message}`);
+    const providerError = payload.error && typeof payload.error === 'object'
+      ? payload.error as Record<string, unknown>
+      : {};
+    console.error('OCR provider request failed', {
+      status: response.status,
+      model: OPENAI_MODEL,
+      mime,
+      errorType: providerError.type,
+      errorCode: providerError.code,
+      errorParam: providerError.param,
+      errorMessage: typeof providerError.message === 'string' ? providerError.message.slice(0, 300) : undefined,
+    });
+    throw new Error('OCR could not read this file. Tap Retry to run OCR again.');
   }
 
   return JSON.parse(outputText(payload)) as OcrResult;
@@ -827,12 +870,13 @@ async function processDocumentOcr(
 
   const rows = readings.map((reading) => {
     const entry = catalogById.get(reading.parameter_id)!;
+    const normalized = normalizeReadingToCatalogUnit(reading.value, reading.unit, entry.unit);
     return {
       userId: finalDoc.ownerUserId,
       documentId,
       parameterId: reading.parameter_id,
-      value: reading.value,
-      unit: reading.unit || entry.unit,
+      value: normalized.value,
+      unit: normalized.unit,
       recordedAt: normalizeDate(
         reading.recorded_at ?? extraction.document_date,
         finalDoc.sourceDate ?? finalDoc.createdAt,
@@ -840,7 +884,7 @@ async function processDocumentOcr(
       status: 'confirmed',
       isUserVerified: false,
       confidenceScore: clampConfidence(reading.confidence),
-      rangeFlag: computeRangeFlag(reading.value, entry, rangeUser),
+      rangeFlag: computeRangeFlag(normalized.value, entry, rangeUser),
       sourceRegion: null,
       createdByUserId: appUser.id,
     };
@@ -863,11 +907,21 @@ async function processDocumentOcr(
   if (extraction.ordering_physician) {
     updatePayload.orderingPhysician = extraction.ordering_physician;
   }
-  // Preserve the upload-time filename/category hint when OCR cannot identify
-  // a more specific medical document type.
-  if (ALL_DOC_TYPES.includes(extraction.document_kind) && extraction.document_kind !== 'other') {
-    updatePayload.docType = extraction.document_kind;
-  }
+  updatePayload.docType = resolveDocumentKind({
+    modelKind: extraction.document_kind,
+    uploadKind: finalDoc.docType,
+    fileName: finalDoc.fileUrl,
+    notes: finalDoc.notes,
+    labName: extraction.lab_name ?? finalDoc.labName,
+    extraText: [extraction.document_summary, ...extraction.warnings].filter(Boolean).join(' '),
+    readingCount: rows.length,
+  });
+  const mergedNotes = mergeOcrSummary(
+    finalDoc.notes,
+    extraction.document_summary,
+    String(updatePayload.docType),
+  );
+  if (mergedNotes !== (finalDoc.notes ?? null)) updatePayload.notes = mergedNotes;
   const extractedDocumentDate = normalizeOptionalDate(extraction.document_date);
   if (extractedDocumentDate) updatePayload.sourceDate = extractedDocumentDate;
 
@@ -896,9 +950,7 @@ async function markDocumentFailed(
     ocrProgress: 100,
     ocrStage: isUnsupported ? 'unsupported_document' : 'failed',
     ocrCompletedAt: new Date().toISOString(),
-    ocrError: isUnsupported
-      ? UNSUPPORTED_DOCUMENT_MESSAGE
-      : errorMessage(error).slice(0, 1000),
+    ocrError: userFacingOcrError(error),
   };
   let lastError: unknown;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -969,7 +1021,7 @@ async function loadAuthorizedDocuments(
 ): Promise<DocumentRow[]> {
   const { data, error } = await admin
     .from('Document')
-    .select('id, ownerUserId, uploadedByUserId, fileUrl, fileType, docType, sourceDate, createdAt, labName, orderingPhysician')
+    .select('id, ownerUserId, uploadedByUserId, fileUrl, fileType, docType, sourceDate, createdAt, labName, orderingPhysician, notes')
     .is('deletedAt', null)
     .in('id', documentIds);
   if (error) throw error;
@@ -1034,7 +1086,7 @@ async function processDocuments(
           status: 'failed',
           extracted: 0,
           warnings: [],
-          error: errorMessage(error),
+          error: userFacingOcrError(error),
         };
       }
     }),
@@ -1053,6 +1105,34 @@ function errorMessage(error: unknown): string {
     return error.message;
   }
   return 'Unknown OCR error';
+}
+
+function userFacingOcrError(error: unknown): string {
+  if (error instanceof UnsupportedDocumentError) return UNSUPPORTED_DOCUMENT_MESSAGE;
+  const raw = errorMessage(error);
+  const lower = raw.toLowerCase();
+  if (lower.includes('does not look like a medical record') || lower.includes('not a medical record')) {
+    return UNSUPPORTED_DOCUMENT_MESSAGE;
+  }
+  if (lower.includes('timed out') || lower.includes('timeout')) {
+    return 'OCR timed out. Tap Retry to try this document again.';
+  }
+  if (
+    raw.startsWith('{') ||
+    raw.startsWith('[') ||
+    lower.includes('openai') ||
+    lower.includes('supabase') ||
+    lower.includes('postgres') ||
+    lower.includes('jwt')
+  ) {
+    console.error('OCR processing failed');
+    return 'OCR could not read this file. Tap Retry to run OCR again.';
+  }
+  if (raw.length > 180) {
+    console.error('OCR processing failed');
+    return 'OCR could not read this file. Tap Retry to run OCR again.';
+  }
+  return raw;
 }
 
 async function markBackgroundFailure(

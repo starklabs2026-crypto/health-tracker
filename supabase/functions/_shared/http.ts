@@ -28,6 +28,7 @@ export function errorResponse(error: unknown): Response {
     return jsonResponse({ error: error.message }, error.status);
   }
 
-  const message = error instanceof Error ? error.message : 'Unexpected error';
-  return jsonResponse({ error: message }, 500);
+  // Database and storage messages can include schema details or health data.
+  console.error('HealthFolio request failed');
+  return jsonResponse({ error: 'HealthFolio could not complete this request. Please try again.' }, 500);
 }

@@ -1,5 +1,4 @@
 import { Feather } from '@expo/vector-icons';
-import { PARAMETER_SEED } from '@medical-tracker/parameter-catalog';
 import {
   DocType,
   OcrStatus,
@@ -23,178 +22,26 @@ import {
   TopBar,
 } from '../../src/components/healthfolio';
 import { getMe, listDocuments, listReadings } from '../../src/lib/api/endpoints';
-import { displayedDateOfBirth } from '../../src/lib/profile/profileFields';
+import { computeHealthScore } from '../../src/lib/healthScore';
 import { useProfileStore } from '../../src/lib/profile/profileStore';
 import { colors, radius, spacing } from '../../src/theme/tokens';
 
 const DOC_TYPE_LABELS: Record<DocType, string> = {
-  [DocType.LabReport]: 'Blood work',
-  [DocType.Prescription]: 'Prescription',
-  [DocType.ImagingReport]: 'X-ray / CT / MRI',
+  [DocType.LabReport]: 'Lab reports',
+  [DocType.Prescription]: 'Prescriptions',
+  [DocType.ImagingReport]: 'Scans and imaging',
   [DocType.DischargeSummary]: 'Surgery',
-  [DocType.VaccinationRecord]: 'Vaccine',
-  [DocType.Other]: 'Document',
+  [DocType.VaccinationRecord]: 'Vaccination',
+  [DocType.Other]: 'Other reports',
 };
 
 type FeatherName = ComponentProps<typeof Feather>['name'];
-
-type ScorePart = {
-  key: string;
-  icon: FeatherName;
-  label: string;
-  value: string;
-  points: number;
-  max: number;
-};
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 function pickAbnormal(readings: ParameterReading[]): ParameterReading[] {
   return readings
     .filter((r) => r.rangeFlag !== RangeFlag.Normal && r.rangeFlag !== RangeFlag.Unknown)
     .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
     .slice(0, 3);
-}
-
-function panelCount(readings: ParameterReading[]): number {
-  const panels = new Set<string>();
-  for (const reading of readings) {
-    const entry = PARAMETER_SEED.find((param) => param.id === reading.parameterId);
-    if (entry) panels.add(entry.panel);
-  }
-  return panels.size;
-}
-
-function latestReadingsByParameter(readings: ParameterReading[]): ParameterReading[] {
-  const latest = new Map<string, ParameterReading>();
-  for (const reading of readings) {
-    const existing = latest.get(reading.parameterId);
-    if (!existing || reading.recordedAt > existing.recordedAt) {
-      latest.set(reading.parameterId, reading);
-    }
-  }
-  return Array.from(latest.values());
-}
-
-function profileAgeYears(dob?: string | null): number | null {
-  if (!dob) return null;
-  const date = new Date(dob);
-  if (Number.isNaN(date.getTime())) return null;
-  const years = Math.floor((Date.now() - date.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
-  if (years < 0 || years > 125) return null;
-  return years;
-}
-
-function rangeWeight(flag: RangeFlag): number {
-  if (flag === RangeFlag.Normal) return 1;
-  if (flag === RangeFlag.High || flag === RangeFlag.Low) return 0.52;
-  if (flag === RangeFlag.Critical) return 0.18;
-  return 0.72;
-}
-
-function healthScoreBreakdown({
-  documents,
-  readings,
-  panels,
-  readyForReview,
-  ageYears,
-}: {
-  documents: number;
-  readings: ParameterReading[];
-  panels: number;
-  readyForReview: number;
-  ageYears: number | null;
-}): {
-  total: number;
-  parts: ScorePart[];
-  ageLabel: string;
-  flaggedLatest: number;
-  rangedLatest: number;
-  reviewPenalty: number;
-  trustPercent: number;
-} {
-  const latest = latestReadingsByParameter(readings);
-  const ranged = latest.filter((reading) => reading.rangeFlag !== RangeFlag.Unknown);
-  const flaggedLatest = ranged.filter((reading) => reading.rangeFlag !== RangeFlag.Normal).length;
-  const markerAverage =
-    ranged.length > 0
-      ? ranged.reduce((sum, reading) => sum + rangeWeight(reading.rangeFlag as RangeFlag), 0) /
-        ranged.length
-      : 0.35;
-  const trustAverage =
-    latest.length > 0
-      ? latest.reduce((sum, reading) => sum + clamp(reading.confidenceScore, 0, 1), 0) /
-        latest.length
-      : 0.65;
-  const markerPoints = Math.round(markerAverage * 55);
-  const evidencePoints =
-    Math.round((Math.min(documents, 6) / 6) * 14) +
-    Math.round((Math.min(latest.length, 12) / 12) * 6);
-  const panelPoints = Math.round((Math.min(panels, 8) / 8) * 10);
-  const trustPoints = Math.round(trustAverage * 10);
-  const profilePoints = ageYears !== null ? 5 : 0;
-  const reviewPenalty = Math.min(12, readyForReview * 3);
-  const total = clamp(
-    markerPoints + evidencePoints + panelPoints + trustPoints + profilePoints - reviewPenalty,
-    0,
-    100,
-  );
-
-  return {
-    total,
-    ageLabel: ageYears !== null ? `${ageYears} years` : 'profile ranges where available',
-    flaggedLatest,
-    rangedLatest: ranged.length,
-    reviewPenalty,
-    trustPercent: Math.round(trustAverage * 100),
-    parts: [
-      {
-        key: 'markers',
-        icon: 'file-text',
-        label: 'Marker status',
-        value:
-          ranged.length > 0
-            ? `${ranged.length - flaggedLatest}/${ranged.length} in range`
-            : 'No ranges',
-        points: markerPoints,
-        max: 55,
-      },
-      {
-        key: 'evidence',
-        icon: 'check-circle',
-        label: 'Record depth',
-        value: `${documents} docs, ${latest.length} markers`,
-        points: evidencePoints,
-        max: 20,
-      },
-      {
-        key: 'panels',
-        icon: 'activity',
-        label: 'Panels',
-        value: `${Math.min(panels, 8)}/8`,
-        points: panelPoints,
-        max: 10,
-      },
-      {
-        key: 'trust',
-        icon: 'alert-circle',
-        label: 'OCR trust',
-        value: `${Math.round(trustAverage * 100)}%`,
-        points: trustPoints,
-        max: 10,
-      },
-      {
-        key: 'profile',
-        icon: 'user',
-        label: 'Age context',
-        value: ageYears !== null ? `${ageYears}y` : 'Not set',
-        points: profilePoints,
-        max: 5,
-      },
-    ],
-  };
 }
 
 function latestDocumentTitle(docType: DocType, labName?: string | null): string {
@@ -250,16 +97,9 @@ export default function HomeScreen() {
     (doc) => doc.ocrStatus === OcrStatus.Queued || doc.ocrStatus === OcrStatus.Processing,
   );
   const abnormal = pickAbnormal(allReadings);
-  const currentPanels = panelCount(allReadings);
-  const ageYears = activeProfileId ? null : profileAgeYears(displayedDateOfBirth(me?.user.dob));
-  const healthScore = healthScoreBreakdown({
-    documents: allDocs.length,
-    readings: allReadings,
-    panels: currentPanels,
-    readyForReview: readyDocs.length,
-    ageYears,
-  });
+  const healthScore = computeHealthScore(allReadings);
   const score = healthScore.total;
+  const hasScore = score !== null;
   const recentDoc = allDocs[0];
   const timeline = lastSevenDays().map((day) => {
     const documents = allDocs.filter((doc) => doc.sourceDate.slice(0, 10) === day).length;
@@ -298,19 +138,27 @@ export default function HomeScreen() {
   }[nextAction.tone];
 
   function explainHealthScore(): void {
+    if (!hasScore) {
+      Alert.alert(
+        'Health score',
+        'Not enough data yet. The score appears once this profile has at least one marker result with a reference range, usually from a lab report. It is not a diagnosis or medical risk score.',
+      );
+      return;
+    }
     Alert.alert(
       'Health score',
       [
-        'A records-based score using extracted markers and profile-aware reference ranges where available. It is not a diagnosis or medical risk score.',
+        'Based on the latest result for each marker that has a reference range. Results in range count fully, high or low results count partly, and critical results count least. It is not a diagnosis or medical risk score.',
         '',
-        `Age context: ${healthScore.ageLabel}.`,
-        `Marker status: ${healthScore.parts[0]?.points ?? 0}/55.`,
-        `Record depth: ${healthScore.parts[1]?.points ?? 0}/20.`,
-        `Panel coverage: ${healthScore.parts[2]?.points ?? 0}/10.`,
-        `OCR trust: ${healthScore.parts[3]?.points ?? 0}/10.`,
-        `Profile context: ${healthScore.parts[4]?.points ?? 0}/5.`,
-        healthScore.reviewPenalty > 0 ? `Open review penalty: -${healthScore.reviewPenalty}.` : '',
-      ].join('\n'),
+        `In range: ${healthScore.inRangeLatest}/${healthScore.rangedLatest} latest markers.`,
+        `Out of range: ${healthScore.flaggedLatest}${healthScore.criticalLatest > 0 ? ` (${healthScore.criticalLatest} critical)` : ''}.`,
+        healthScore.recencyFactor < 1
+          ? `${healthScore.recencyLabel}, so the score is adjusted slightly.`
+          : '',
+      ]
+        .filter((line, index, lines) => line !== '' || lines[index - 1] !== '')
+        .join('\n')
+        .trim(),
     );
   }
 
@@ -331,9 +179,7 @@ export default function HomeScreen() {
           <View>
             <Text style={styles.readinessLabel}>Health score</Text>
             <Text style={styles.scoreContext}>
-              {ageYears !== null
-                ? `Age-adjusted markers, ${ageYears}y`
-                : 'Profile-adjusted markers'}
+              {hasScore ? healthScore.recencyLabel : 'Not enough data yet'}
             </Text>
           </View>
           <Pressable
@@ -347,8 +193,8 @@ export default function HomeScreen() {
         <View style={styles.scoreBody}>
           <View style={styles.scoreCircle}>
             <View style={styles.scoreCircleGlow} />
-            <Text style={styles.score}>{score}</Text>
-            <Text style={styles.scoreSuffix}>/100</Text>
+            <Text style={styles.score}>{hasScore ? score : '—'}</Text>
+            {hasScore ? <Text style={styles.scoreSuffix}>/100</Text> : null}
           </View>
           <View style={styles.signalStack}>
             <TechSignal label="Records" value={allDocs.length} tone="blue" />
@@ -361,10 +207,12 @@ export default function HomeScreen() {
           </View>
         </View>
         <View style={styles.scoreTrack}>
-          <View style={[styles.scoreFill, { width: `${score}%` }]} />
+          <View style={[styles.scoreFill, { width: `${score ?? 0}%` }]} />
         </View>
         <Text style={styles.readinessCopy}>
-          A technical health signal from your records, marker ranges, and OCR trust.
+          {hasScore
+            ? `${healthScore.inRangeLatest} of ${healthScore.rangedLatest} latest markers are in range.`
+            : 'Add a lab report with reference ranges to see a health score.'}
         </Text>
       </View>
 

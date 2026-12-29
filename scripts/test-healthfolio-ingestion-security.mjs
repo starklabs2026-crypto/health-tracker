@@ -37,6 +37,7 @@ async function load(endpoint, tables = {}, permission = false) {
         is(key, value) { filters.push(row => row[key] === value); return q; },
         in(key, values) { filters.push(row => values.includes(row[key])); return q; },
         order() { return q; },
+        limit() { return q; },
         maybeSingle() { single = true; return q; },
         update(values) { writes.push({ table, values }); return q; },
         then(resolve, reject) {
@@ -162,11 +163,28 @@ test('summary export ignores forged family rows when caller RLS denies access', 
 });
 
 test('summary export reads health data under the caller JWT, never service-role RLS bypass', async () => {
-  const h = await load('export-health-summary', { User: [{ ...self, name: 'Synthetic', dob: null, sex: null, bloodGroup: null }] });
+  const h = await load('export-health-summary', {
+    User: [{ ...self, name: 'Synthetic', dob: null, sex: null, bloodGroup: null }],
+    UserConsent: [{
+      userId: 'self',
+      acceptedAt: '2026-11-10T00:00:00Z',
+      consentVersion: '2026-11-10.2',
+      privacyPolicyVersion: '2026-11-10.2',
+      eulaType: 'apple_standard',
+      healthDataProcessingAccepted: true,
+    }],
+  });
   const result = await h.request({});
   assert.equal(result.status, 200, await result.text());
   assert.deepEqual(h.reads.filter(read => read.table === 'ParameterReading'), [{ scope: 'caller', table: 'ParameterReading' }]);
   assert.deepEqual(h.reads.filter(read => read.table === 'User').slice(-1), [{ scope: 'caller', table: 'User' }]);
+});
+
+test('summary export requires current health-data consent', async () => {
+  const h = await load('export-health-summary', { User: [{ ...self, name: 'Synthetic', dob: null, sex: null, bloodGroup: null }] });
+  const result = await h.request({});
+  assert.equal(result.status, 403);
+  assert.equal(h.reads.some(read => read.table === 'ParameterReading'), false);
 });
 
 test('OCR excludes soft-deleted documents before queueing', async () => {

@@ -4,6 +4,9 @@ struct HealthScoreCard: View {
     @EnvironmentObject private var model: HealthFolioAppModel
     @State private var isShowingInfo = false
 
+    private var result: HealthScore.Result { model.healthScoreResult }
+    private var hasScore: Bool { result.total != nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top) {
@@ -11,7 +14,7 @@ struct HealthScoreCard: View {
                     Text("Health score")
                         .font(.headline)
                         .foregroundStyle(.white.opacity(0.82))
-                    Text("Age-adjusted record signal")
+                    Text(hasScore ? result.recencyLabel : "Not enough data yet")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.58))
                 }
@@ -25,46 +28,32 @@ struct HealthScoreCard: View {
             }
 
             HStack(spacing: 20) {
-                HealthScoreRing(score: model.healthScore)
+                HealthScoreRing(score: result.total)
 
                 VStack(spacing: 10) {
                     MetricCapsule(label: "Records", value: "\(model.records.count)", tint: HealthFolioTheme.blue)
-                    MetricCapsule(label: "Markers", value: "\(model.latestMetrics.count)", tint: HealthFolioTheme.green)
-                    MetricCapsule(label: "Flagged", value: "\(model.flaggedMetrics.count)", tint: HealthFolioTheme.amber)
+                    MetricCapsule(label: "Markers", value: "\(result.rangedLatest)", tint: HealthFolioTheme.green)
+                    MetricCapsule(label: "Flagged", value: "\(result.flaggedLatest)", tint: HealthFolioTheme.amber)
                 }
             }
 
-            ProgressView(value: Double(model.healthScore), total: 100)
+            ProgressView(value: Double(result.total ?? 0), total: 100)
                 .tint(HealthFolioTheme.green)
                 .accessibilityLabel("Health score progress")
-                .accessibilityValue("\(model.healthScore) out of 100")
-
-            AgeComparisonRow(currentAge: model.chronologicalAge, reportAge: model.reportBasedAge)
+                .accessibilityValue(hasScore ? "\(result.total ?? 0) out of 100" : "Not enough data yet")
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("Why this score")
+                Text(hasScore ? "Why this score" : "How to get a score")
                     .font(.subheadline.bold())
                     .foregroundStyle(.white.opacity(0.82))
-                ForEach(model.healthScoreReasons.prefix(3), id: \.self) { reason in
-                    Label(reason, systemImage: "exclamationmark.circle")
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.7))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if !model.healthScoreGaps.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Gaps and feedback")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.white.opacity(0.82))
-                    ForEach(model.healthScoreGaps.prefix(3), id: \.self) { gap in
-                        Label(gap, systemImage: "plus.circle")
-                            .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.68))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                Text(
+                    hasScore
+                        ? "\(result.inRangeLatest) of \(result.rangedLatest) latest markers are in range."
+                        : "Add a lab report with reference ranges to see a health score."
+                )
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.7))
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(20)
@@ -81,44 +70,27 @@ struct HealthScoreCard: View {
         .accessibilityElement(children: .contain)
         .alert("Health score", isPresented: $isShowingInfo) {
         } message: {
-            Text("This is an age-adjusted record signal based on available documents, extracted markers, OCR trust, and flagged values. It is not a diagnosis.")
+            Text(infoMessage)
         }
+    }
+
+    private var infoMessage: String {
+        if !hasScore {
+            return "Not enough data yet. The score appears once this profile has at least one marker result with a reference range, usually from a lab report. It is not a diagnosis or medical risk score."
+        }
+        var lines = [
+            "Based on the latest result for each marker that has a reference range. Results in range count fully, high or low results count partly, and critical results count least. It is not a diagnosis or medical risk score.",
+            "In range: \(result.inRangeLatest)/\(result.rangedLatest) latest markers.",
+            "Out of range: \(result.flaggedLatest)\(result.criticalLatest > 0 ? " (\(result.criticalLatest) critical)" : "")."
+        ]
+        if result.recencyFactor < 1 {
+            lines.append("\(result.recencyLabel), so the score is adjusted slightly.")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func showInfo() {
         isShowingInfo = true
-    }
-}
-
-private struct AgeComparisonRow: View {
-    let currentAge: Int?
-    let reportAge: Int?
-
-    var body: some View {
-        HStack(spacing: 10) {
-            AgePill(title: "Current age", value: currentAge.map(String.init) ?? "Set DOB")
-            AgePill(title: "Report-based age", value: reportAge.map(String.init) ?? "Need records")
-        }
-    }
-}
-
-private struct AgePill: View {
-    let title: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption.bold())
-                .foregroundStyle(.white.opacity(0.56))
-            Text(value)
-                .font(.headline.bold())
-                .foregroundStyle(.white)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 

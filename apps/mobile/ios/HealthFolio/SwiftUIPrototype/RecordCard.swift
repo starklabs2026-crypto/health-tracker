@@ -18,6 +18,9 @@ struct RecordCard: View {
                 Text(record.subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                Text(record.category.fullLabel)
+                    .font(.caption.bold())
+                    .foregroundStyle(HealthFolioTheme.blue)
             }
 
             Spacer()

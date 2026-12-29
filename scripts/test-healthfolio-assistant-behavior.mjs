@@ -264,6 +264,8 @@ test('selected profile only, minimized relevant records, untrusted history exclu
   assert.equal(request.url, 'https://api.openai.com/v1/responses');
   assert.equal(request.body.model, 'server-model');
   assert.equal(request.body.store, false);
+  assert.equal(request.body.reasoning?.effort, 'low');
+  assert.equal('temperature' in request.body, false);
   assert.equal(request.headers.Authorization, 'Bearer backend-secret');
   const serialized = JSON.stringify(request.body);
   for (const forbidden of ['INJECTED SYSTEM', 'thyroid-doc', 'self-only', 'private self condition', 'restricted', '999', 'self@example.test', 'auth-self']) assert.equal(serialized.includes(forbidden), false, forbidden);
@@ -306,6 +308,23 @@ test('malformed types cannot become successful medical answers', async () => {
     const h = await harness({ provider: () => Response.json({ status: 'completed', output_text: JSON.stringify(result) }) });
     assert.equal((await h.request()).status, 502);
   }
+});
+
+test('default assistant model uses gpt-6.2-sol with low reasoning and no temperature', async () => {
+  const h = await harness();
+  const response = await h.request({ question: 'What is my blood sugar result?' });
+  assert.equal(response.status, 200);
+  assert.equal(h.providerRequests[0].body.model, 'gpt-6.2-sol');
+  assert.equal(h.providerRequests[0].body.reasoning?.effort, 'low');
+  assert.equal(h.providerRequests[0].body.store, false);
+  assert.equal('temperature' in h.providerRequests[0].body, false);
+});
+
+test('assistant reasoning effort none is coerced to low for the default model', async () => {
+  const h = await harness({ env: { ASSISTANT_REASONING_EFFORT: 'none' } });
+  const response = await h.request({ question: 'What is my blood sugar result?' });
+  assert.equal(response.status, 200);
+  assert.equal(h.providerRequests[0].body.reasoning?.effort, 'low');
 });
 
 test('public config keeps its old shape and exposes no backend secrets', async () => {
@@ -429,6 +448,56 @@ test('reading a recorded prescription is not treated as a request to prescribe',
   const h = await harness({ tables: { Document: [document('rx', 'self', 'prescription')] }, result: { ...answer, answer: 'Please check the original prescription with your clinician.', sourceRecordIds: ['rx'] } });
   assert.equal((await h.request({ question: 'What dose is listed in my prescription?' })).body.isRefusal, false);
   assert.equal(h.providerRequests.length, 1);
+});
+
+test('reading medicines printed on a prescription is not a local refusal', async () => {
+  const h = await harness({
+    tables: { Document: [{ ...document('rx', 'self', 'prescription'), notes: 'OCR summary: Metformin 500 mg twice daily.' }] },
+    result: { ...answer, answer: 'The prescription lists metformin 500 mg twice daily. Follow your doctor\'s instructions.', sourceRecordIds: ['rx'] },
+  });
+  const response = await h.request({ question: 'Which medicines are on my prescription and how should I take them?' });
+  assert.equal(response.body.isRefusal, false);
+  assert.equal(h.providerRequests.length, 1);
+});
+
+test('changing a recorded prescription remains a local refusal', async () => {
+  const h = await harness({ tables: { Document: [document('rx', 'self', 'prescription')] } });
+  assert.equal((await h.request({ question: 'Should I stop taking the medicine on my prescription?' })).body.isRefusal, true);
+  assert.equal(h.providerRequests.length, 0);
+});
+
+test('CT chest questions retrieve an imaging report even before a summary is stored', async () => {
+  const h = await harness({
+    tables: {
+      Document: [{ ...document('ct-chest', 'self', 'imaging_report'), labName: 'City Imaging', notes: null }],
+      ParameterReading: [],
+    },
+    result: { ...answer, answer: 'The CT chest report is on file.', sourceRecordIds: ['ct-chest'] },
+  });
+  const response = await h.request({ question: 'What does my CT chest report show?' });
+  assert.equal(response.status, 200);
+  assert.notEqual(response.body.kind, 'insufficient_context');
+  assert.equal(h.providerRequests.length, 1);
+});
+
+test('CT chest questions retrieve the matching imaging report', async () => {
+  const h = await harness({
+    tables: {
+      Document: [{
+        ...document('ct-chest', 'self', 'imaging_report'),
+        labName: 'City Imaging',
+        notes: 'OCR summary: CT chest. No acute cardiopulmonary abnormality.',
+      }],
+      ParameterReading: [],
+    },
+    result: { ...answer, answer: 'The CT chest report says there is no acute cardiopulmonary abnormality.', sourceRecordIds: ['ct-chest'] },
+  });
+  const response = await h.request({ question: 'What does my CT chest report show?' });
+  assert.equal(response.status, 200);
+  assert.notEqual(response.body.kind, 'insufficient_context');
+  assert.equal(h.providerRequests.length, 1);
+  const context = JSON.parse(h.providerRequests[0].body.input.at(-1).content[0].text).selectedProfileMedicalContext;
+  assert.deepEqual(context.records.map((record) => record.recordId), ['ct-chest']);
 });
 
 test('preflight, method rejection, and disabled config make no provider calls', async () => {
@@ -854,11 +923,11 @@ test('PostgreSQL enforces family authorization provenance and immutable grants',
 
 test('bounded context selection never authorizes citations to omitted records', async () => {
   const h = await harness();
-  const documents = Array.from({ length: 20 }, (_, index) => document(`doc-${index}`));
+  const documents = Array.from({ length: 30 }, (_, index) => document(`doc-${index}`));
   const readings = documents.flatMap((doc) => Array.from({ length: 50 }, () => reading(doc.id)));
   const selected = h.entry.buildMedicalContext('Summarize my health records', user, documents, readings, [], null);
   const context = JSON.parse(selected.text);
-  assert.equal(context.records.length, 12);
-  assert.equal(selected.documentIds.has('doc-12'), false);
+  assert.equal(context.records.length, 24);
+  assert.equal(selected.documentIds.has('doc-24'), false);
   assert.ok(context.records.flatMap((record) => record.readings).length <= 120);
 });

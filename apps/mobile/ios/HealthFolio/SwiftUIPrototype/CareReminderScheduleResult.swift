@@ -20,8 +20,8 @@ enum CareReminderScheduleResult: Equatable {
             "Reminder saved. Enable notifications in Settings to receive alerts."
         case .missingTitle:
             "Add a medicine, test, or visit name."
-        case .failed(let detail):
-            "Reminder saved, but notification scheduling failed: \(detail)"
+        case .failed:
+            "Reminder saved, but the notification could not be scheduled. Check notification settings and try again."
         }
     }
 }

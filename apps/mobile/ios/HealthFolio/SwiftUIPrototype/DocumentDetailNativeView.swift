@@ -13,32 +13,62 @@ struct DocumentDetailNativeView: View {
     @State private var openMessage: String?
     @State private var previewMessage: String?
     @State private var assignmentMessage: String?
+    @State private var categoryMessage: String?
     @State private var selectedProfileId = ""
+    @State private var selectedCategory = HealthRecordKind.other
     @State private var isPreparingOriginal = false
     @State private var isOpening = false
     @State private var isReassigning = false
+    @State private var isUpdatingCategory = false
+    @State private var findingsQuery = ""
+    @State private var findingsFilter = FindingsFilter.all
+    @State private var selectedMetric: HealthMetric?
+
+    private var displayedRecord: HealthRecord {
+        model.records.first(where: { $0.id == record.id }) ?? record
+    }
+
+    private var visibleFindings: [HealthMetric] {
+        displayedRecord.metrics
+            .filter { metric in
+                FindingsSearch.matches(query: findingsQuery, name: metric.name, parameterId: metric.parameterId)
+                    && (findingsFilter == .all || metric.status == .attention)
+            }
+            .sorted { lhs, rhs in
+                if lhs.status != rhs.status {
+                    return lhs.status == .attention
+                }
+                return lhs.name < rhs.name
+            }
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: HealthFolioTheme.spacing) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(record.title)
-                            .font(.largeTitle.bold())
-                        Text(record.subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+            LazyVStack(alignment: .leading, spacing: HealthFolioTheme.spacing, pinnedViews: [.sectionHeaders]) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(displayedRecord.title)
+                        .font(.title.bold())
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(displayedRecord.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(displayedRecord.category.fullLabel)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(HealthFolioTheme.blue)
+                        if displayedRecord.status != .ready {
+                            Text(displayedRecord.status.label)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(displayedRecord.status.tint.opacity(0.12), in: Capsule())
+                                .foregroundStyle(displayedRecord.status.tint)
+                        }
                     }
-                    Spacer()
-                    Text(record.status.label)
-                        .font(.caption.bold())
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(record.status.tint.opacity(0.12), in: Capsule())
-                        .foregroundStyle(record.status.tint)
                 }
+                .padding(.top, 4)
 
-                DocumentScoreCard(record: record)
+                categorySection
 
                 if model.availableProfiles.count > 1 {
                     profileAssignmentSection
@@ -88,29 +118,129 @@ struct DocumentDetailNativeView: View {
                 .padding()
                 .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: HealthFolioTheme.cardRadius))
 
-                NativeSectionHeader(title: "Findings", systemImage: "list.bullet.rectangle")
-                if record.metrics.isEmpty {
+                if displayedRecord.metrics.isEmpty {
+                    NativeSectionHeader(title: "Findings", systemImage: "list.bullet.rectangle")
                     EmptyRecordsState(searchText: "")
                 } else {
-                    ForEach(record.metrics) { metric in
-                        MarkerRow(metric: metric)
+                    Section {
+                        if visibleFindings.isEmpty {
+                            Text("No markers match")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 12)
+                        } else {
+                            ForEach(visibleFindings) { metric in
+                                Button {
+                                    selectedMetric = metric
+                                } label: {
+                                    MarkerRow(metric: metric)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    } header: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            NativeSectionHeader(title: "Findings", systemImage: "list.bullet.rectangle")
+                            findingsSearch
+                        }
+                        .padding(.vertical, 8)
+                        .background(HealthFolioTheme.background)
                     }
                 }
             }
             .padding()
+            .padding(.bottom, 96)
         }
         .background(HealthFolioTheme.background)
+        .navigationTitle(displayedRecord.title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: record.id) {
             await prepareOriginalFile()
         }
-        .onAppear(perform: resetAssignmentDraft)
+        .onAppear {
+            resetAssignmentDraft()
+            selectedCategory = displayedRecord.category
+        }
         .onChange(of: record.id) { _ in
             resetAssignmentDraft()
+            selectedCategory = displayedRecord.category
         }
-        .sheet(item: $quickLookFile) { file in
-            QuickLookPreview(url: file.url)
-                .ignoresSafeArea()
+        .onChange(of: displayedRecord.category) { category in
+            selectedCategory = category
+        }
+        .sheet(item: $selectedMetric) { metric in
+            NavigationStack {
+                TrendDetailNativeView(metric: metric)
+            }
+            .presentationDetents([.large])
+        }
+        .fullScreenCover(item: $quickLookFile) { file in
+            DocumentFileViewer(url: file.url) {
+                quickLookFile = nil
+            }
+        }
+    }
+
+    private var findingsSearch: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Search markers", text: $findingsQuery)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+            HStack(spacing: 8) {
+                ForEach(FindingsFilter.allCases) { filter in
+                    Button(filter.label) {
+                        findingsFilter = filter
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .foregroundStyle(findingsFilter == filter ? HealthFolioTheme.blue : HealthFolioTheme.ink)
+                    .background(findingsFilter == filter ? HealthFolioTheme.blue.opacity(0.12) : HealthFolioTheme.card, in: Capsule())
+                    .overlay {
+                        Capsule().stroke(findingsFilter == filter ? HealthFolioTheme.blue.opacity(0.45) : HealthFolioTheme.border, lineWidth: 1)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .background(HealthFolioTheme.background)
+    }
+
+    private var categorySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            NativeSectionHeader(title: "Category", systemImage: displayedRecord.category.symbol)
+            VStack(alignment: .leading, spacing: 12) {
+                LabeledContent("Current", value: displayedRecord.category.fullLabel)
+
+                Picker("Category", selection: $selectedCategory) {
+                    ForEach(HealthRecordKind.assignableCases) { category in
+                        Text(category.fullLabel).tag(category)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                Button {
+                    Task { await saveCategory() }
+                } label: {
+                    Label(isUpdatingCategory ? "Saving" : "Save category", systemImage: "tag")
+                }
+                .buttonStyle(.bordered)
+                .disabled(isUpdatingCategory || selectedCategory == displayedRecord.category)
+
+                Text("Use this if a prescription, scan, or lab report landed in the wrong list.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if let categoryMessage {
+                    InlineNotice(message: categoryMessage)
+                }
+            }
+            .padding()
+            .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: HealthFolioTheme.cardRadius))
         }
     }
 
@@ -135,7 +265,7 @@ struct DocumentDetailNativeView: View {
                 .buttonStyle(.bordered)
                 .disabled(isReassigning || selectedProfileId.isEmpty || selectedProfileId == currentProfileId)
 
-                Text("Moving updates the document owner and extracted readings so Records, Trends, Assistant, exports, and shares use the selected profile.")
+                Text("This moves the record and its values to the chosen profile.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -166,6 +296,22 @@ struct DocumentDetailNativeView: View {
             selectedProfileId = current
         } else {
             selectedProfileId = model.profile.id
+        }
+    }
+
+    @MainActor
+    private func saveCategory() async {
+        guard selectedCategory != displayedRecord.category else {
+            categoryMessage = "This record is already in \(displayedRecord.category.fullLabel)."
+            return
+        }
+        isUpdatingCategory = true
+        let saved = await model.updateRecordCategory(displayedRecord, to: selectedCategory)
+        isUpdatingCategory = false
+        if saved {
+            categoryMessage = "Saved as \(selectedCategory.fullLabel)."
+        } else {
+            categoryMessage = model.sessionMessage ?? "The category could not be saved."
         }
     }
 
@@ -256,6 +402,7 @@ struct DocumentDetailNativeView: View {
     @MainActor
     private func openOriginal() async {
         if let previewFileURL {
+            HealthFolioTelemetry.capture("pdf_opened")
             quickLookFile = PreviewFile(url: previewFileURL)
             openMessage = nil
             return
@@ -280,6 +427,7 @@ struct DocumentDetailNativeView: View {
             if isPDF(url: url, metadata: fileMetadata) || isImage(metadata: fileMetadata) {
                 previewFileURL = localFile
             }
+            HealthFolioTelemetry.capture("pdf_opened")
             quickLookFile = PreviewFile(url: localFile)
             openMessage = nil
         } catch {
@@ -303,7 +451,7 @@ struct DocumentDetailNativeView: View {
             throw NativeSupabaseError.fileUnavailable
         }
         guard 200..<300 ~= http.statusCode else {
-            throw NativeSupabaseError.backend("The original file could not be downloaded from secure storage. Status \(http.statusCode).")
+            throw NativeSupabaseError.backend("The original file could not be downloaded. Try again in a moment.")
         }
 
         let downloadedData = try Data(contentsOf: downloadedURL)
@@ -484,6 +632,30 @@ private struct PreviewFile: Identifiable {
     let url: URL
 }
 
+private struct DocumentFileViewer: View {
+    let url: URL
+    let onClose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            QuickLookPreview(url: url)
+                .ignoresSafeArea(edges: .bottom)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HStack {
+                        Button("Close", action: onClose)
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 16)
+                            .frame(minWidth: 72, minHeight: 44)
+                        Spacer()
+                    }
+                    .background(.bar)
+                }
+        }
+    }
+}
+
 private struct QuickLookPreview: UIViewControllerRepresentable {
     let url: URL
 
@@ -584,9 +756,9 @@ private struct FilePreviewSummary: View {
             return "Upload needs attention. Try the original PDF or a clearer image."
         }
         if record.valueCount > 0 {
-            return "Stored securely in HealthFolio. \(record.valueCount) extracted value\(record.valueCount == 1 ? "" : "s") are linked to this file."
+            return "Stored in HealthFolio. \(record.valueCount) value\(record.valueCount == 1 ? "" : "s") from this file."
         }
-        return "Stored securely in HealthFolio. OCR values will appear here after processing."
+        return "Stored in HealthFolio. Values will appear after the file is read."
     }
 }
 
@@ -607,7 +779,7 @@ private struct MetadataGrid: View {
             MetadataCell(label: "Source", value: source)
             MetadataCell(label: "Record date", value: formatted(record.sourceDate))
             MetadataCell(label: "Added", value: formatted(record.createdAt))
-            MetadataCell(label: "OCR", value: ocrStatus)
+            MetadataCell(label: "Status", value: ocrStatus)
         }
     }
 
@@ -629,7 +801,7 @@ private struct MetadataGrid: View {
         if record.status == .inProgress {
             return "\(record.ocrProgress)% \(record.ocrStage ?? "reading")"
         }
-        return record.ocrStatusRaw?.replacingOccurrences(of: "_", with: " ").capitalized ?? record.status.label
+        return record.status.label
     }
 }
 
@@ -699,8 +871,23 @@ private func formatted(_ date: Date?) -> String {
     return date.formatted(.dateTime.month(.abbreviated).day().year())
 }
 
+private enum FindingsFilter: String, CaseIterable, Identifiable {
+    case all
+    case outOfRange
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: "All"
+        case .outOfRange: "Out of range"
+        }
+    }
+}
+
 #Preview {
     NavigationStack {
         DocumentDetailNativeView(record: HealthFolioPreviewData.records[1])
+            .environmentObject(HealthFolioAppModel())
     }
 }

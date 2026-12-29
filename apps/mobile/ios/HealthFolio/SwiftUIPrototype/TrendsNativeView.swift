@@ -10,8 +10,12 @@ struct TrendsNativeView: View {
             LazyVStack(alignment: .leading, spacing: HealthFolioTheme.spacing) {
                 ProfileSwitcherNativeView()
 
-                if let sessionMessage = model.sessionMessage, !model.isSignedIn {
-                    AuthRequiredCard(title: "Sign in to restore trends", message: sessionMessage)
+                if let sessionMessage = model.sessionMessage, !sessionMessage.isEmpty {
+                    if model.isSignedIn {
+                        SessionStatusBanner(message: sessionMessage)
+                    } else {
+                        AuthRequiredCard(title: "Sign in to restore trends", message: sessionMessage)
+                    }
                 }
 
                 NativeSectionHeader(title: "Signals", systemImage: "waveform.path.ecg")
@@ -26,12 +30,13 @@ struct TrendsNativeView: View {
                             TrendMetricCard(metric: metric, history: model.metrics(for: metric.parameterId))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(metric.name), \(metric.value), \(metric.status.label)")
+                        .accessibilityLabel("\(metric.name), \(metric.value)\(MarkerDisplay.statusLabel(for: metric.rangeFlag).map { ", \($0)" } ?? "")")
                         .accessibilityHint("Opens reading history")
                     }
                 }
             }
             .padding()
+            .padding(.bottom, 96)
         }
         .background(HealthFolioTheme.background)
         .navigationTitle("Trends")
@@ -94,18 +99,22 @@ struct TrendReadingValue: View {
                     .font(.title3.bold())
                     .fixedSize()
                 Spacer(minLength: 0)
-                Text(metric.status.label.capitalized)
-                    .font(.subheadline.bold())
-                    .fixedSize()
-                    .foregroundStyle(.secondary)
+                if let status = MarkerDisplay.statusLabel(for: metric.rangeFlag) {
+                    Text(status)
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize()
+                        .foregroundStyle(.secondary)
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(metric.value)
                     .font(.title3.bold())
                     .fixedSize(horizontal: false, vertical: true)
-                Text(metric.status.label.capitalized)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.secondary)
+                if let status = MarkerDisplay.statusLabel(for: metric.rangeFlag) {
+                    Text(status)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .foregroundStyle(HealthFolioTheme.ink)

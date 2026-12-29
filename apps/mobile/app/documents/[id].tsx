@@ -30,13 +30,22 @@ import {
 import { colors, spacing } from '../../src/theme/tokens';
 
 const DOC_TYPE_LABELS: Record<DocType, string> = {
-  [DocType.LabReport]: 'Blood work',
-  [DocType.Prescription]: 'Prescription',
-  [DocType.ImagingReport]: 'X-ray / CT / MRI',
+  [DocType.LabReport]: 'Lab reports',
+  [DocType.Prescription]: 'Prescriptions',
+  [DocType.ImagingReport]: 'Scans and imaging',
   [DocType.DischargeSummary]: 'Surgery',
-  [DocType.VaccinationRecord]: 'Vaccine',
-  [DocType.Other]: 'Document',
+  [DocType.VaccinationRecord]: 'Vaccination',
+  [DocType.Other]: 'Other reports',
 };
+
+const CATEGORY_OPTIONS: DocType[] = [
+  DocType.LabReport,
+  DocType.Prescription,
+  DocType.ImagingReport,
+  DocType.DischargeSummary,
+  DocType.VaccinationRecord,
+  DocType.Other,
+];
 
 const STATUS_LABELS: Record<OcrStatus, string> = {
   [OcrStatus.PendingUpload]: 'Pending upload',
@@ -192,6 +201,14 @@ export default function DocumentDetailScreen() {
     },
   });
 
+  const categoryMutation = useMutation({
+    mutationFn: (docType: DocType) => patchDocument(id, { docType }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['document', id] });
+      await qc.invalidateQueries({ queryKey: ['documents'] });
+    },
+  });
+
   function confirmDelete(): void {
     Alert.alert('Delete document', 'This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
@@ -274,6 +291,27 @@ export default function DocumentDetailScreen() {
           <MiniStat label="Source" value={doc.labName ? 'Matched' : 'Pending'} />
         </View>
       </View>
+
+      <Card>
+        <SectionHeader icon="tag" title="Category" style={styles.cardHeader} />
+        <Text style={styles.categoryCopy}>
+          {DOC_TYPE_LABELS[doc.docType as DocType] ?? 'Other reports'}
+        </Text>
+        <View style={styles.categoryChoices}>
+          {CATEGORY_OPTIONS.map((option) => (
+            <Button
+              key={option}
+              label={DOC_TYPE_LABELS[option]}
+              variant={doc.docType === option ? 'primary' : 'secondary'}
+              disabled={categoryMutation.isPending}
+              onPress={() => {
+                if (doc.docType !== option) categoryMutation.mutate(option);
+              }}
+              style={styles.categoryChoice}
+            />
+          ))}
+        </View>
+      </Card>
 
       <Card>
         <SectionHeader
@@ -649,6 +687,20 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   prescriptionButton: { marginTop: spacing.md },
+  categoryCopy: {
+    color: colors.textPrimary,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+    marginTop: spacing.sm,
+  },
+  categoryChoices: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  categoryChoice: { marginTop: 0 },
   reviewHeader: {
     flexDirection: 'row',
     alignItems: 'flex-start',

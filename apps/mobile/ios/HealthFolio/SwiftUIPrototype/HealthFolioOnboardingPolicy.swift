@@ -33,8 +33,10 @@ struct DashboardRefreshFailurePolicy {
         hadUsableSessionBeforeRefresh: Bool,
         errorRequiresFreshSignIn: Bool
     ) -> Bool {
-        guard errorRequiresFreshSignIn else { return false }
-        guard !wasSignedIn else { return false }
-        return !hadUsableSessionBeforeRefresh
+        // A missing or revoked session always requires a fresh sign-in, including
+        // after the app already showed a signed-in dashboard with cached records.
+        _ = wasSignedIn
+        _ = hadUsableSessionBeforeRefresh
+        return errorRequiresFreshSignIn
     }
 }

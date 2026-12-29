@@ -17,9 +17,9 @@ struct HealthMetric: Identifiable, Hashable {
 
         var label: String {
             switch self {
-            case .normal: "normal"
-            case .attention: "review"
-            case .review: "verify"
+            case .normal: "In range"
+            case .attention: "Out of range"
+            case .review: ""
             }
         }
     }
@@ -39,6 +39,10 @@ struct HealthMetric: Identifiable, Hashable {
     let referenceHigh: Double?
     let panel: String?
     let recordedAt: Date
+    /// Original range flag from the reading (`normal`, `high`, `low`, `critical`, `unknown`).
+    let rangeFlag: String?
+    /// Reading status from the database. Dismissed readings are ignored by the health score.
+    let readingStatus: String?
 
     init(
         id: UUID = UUID(),
@@ -55,7 +59,9 @@ struct HealthMetric: Identifiable, Hashable {
         referenceLow: Double? = nil,
         referenceHigh: Double? = nil,
         panel: String? = nil,
-        recordedAt: Date = Date.now
+        recordedAt: Date = Date.now,
+        rangeFlag: String? = nil,
+        readingStatus: String? = nil
     ) {
         self.id = id
         self.parameterId = parameterId ?? name.lowercased().replacingOccurrences(of: " ", with: "-")
@@ -72,5 +78,15 @@ struct HealthMetric: Identifiable, Hashable {
         self.referenceHigh = referenceHigh
         self.panel = panel
         self.recordedAt = recordedAt
+        self.rangeFlag = rangeFlag ?? Self.inferredRangeFlag(from: status)
+        self.readingStatus = readingStatus
+    }
+
+    private static func inferredRangeFlag(from status: Status) -> String {
+        switch status {
+        case .normal: "normal"
+        case .attention: "high"
+        case .review: "unknown"
+        }
     }
 }

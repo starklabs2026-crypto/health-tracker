@@ -9,7 +9,7 @@ actor CareReminderScheduler {
     func schedule(_ item: CarePlanItem, calendar: Calendar = .current) async -> CareReminderScheduleResult {
         await cancel(id: item.id)
 
-        if item.isCompleted {
+        if item.isSettled {
             return .completedNoNotification
         }
 
