@@ -103,7 +103,7 @@ final class HealthFolioAppModel: ObservableObject {
         [
             AssistantMessage(
                 role: .assistant,
-                text: "Ask about records, abnormal markers, prescriptions, imaging, or what changed recently. Answers stay based on your uploaded documents."
+                text: "Hi! I can walk you through your lab results, prescriptions, and scans, or help you get ready for a doctor's visit. What would you like to know?"
             )
         ]
     }

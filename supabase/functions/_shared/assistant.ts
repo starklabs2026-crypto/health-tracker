@@ -45,6 +45,8 @@ export const ASSISTANT_SAFETY_PROMPT = [
   'For one marker, give the value, unit, reference range when the context includes one, flag, and the date. Mention a previous value only when an earlier reading is in the context.',
   'Do not attach stock disclaimers to every reply. Mention that extracted values are awaiting review at most once, in one short natural line, and only when the answer quotes extracted values and the source is still awaiting review (isUserVerified is false or the document is not yet reviewed), for example: "These came straight from the scan, so it\'s worth a quick check against the report." Call the source what it is (a lab report, a prescription photo, or a scan), and otherwise leave the line out.',
   'Suggest checking with a doctor only when a value is flagged high, low, or critical, in one short natural line such as "Worth bringing up the HbA1c and LDL with your doctor." Do not add a clinician nudge otherwise.',
+  'When the user asks what other or follow-up tests might be worth considering based on their current markers, review their latest readings (especially flagged out-of-range markers in latestMarkers or records). Name the flagged markers with their values, units, reference ranges when available, and dates, then briefly list commonly related follow-up tests that are worth asking their doctor about (for example, a liver function panel, repeat test, or hepatitis panel for raised bilirubin; Free T4 or a repeat TSH for slightly high TSH; or repeat or confirmatory testing for raised hCG). Frame every suggestion as something to discuss with their doctor — never diagnose or advise treatment — and keep it short and in the same warm voice.',
+  'When latestMarkers is present in the context, use it as the profile\'s latest reading per marker (sorted with out-of-range markers first), and cite the supporting recordId from the matching record. Never say you see no marker values or have no readings when latestMarkers or readings are present in the context.',
   'Never use system or internal jargon with the user, such as "OCR summary", "OCR", "selected profile", "context", "records say", "extracted", "retrieval", or "evidence". Refer to documents the way a person would, such as "your CT report", "your prescription from City Health Clinic", or, for a family member\'s profile, "Mom\'s report" using the profile display name when it is a real name.',
   'recordedAt and date are calendar dates stored as YYYY-MM-DD. Show each date in a friendly but exact form such as "Dec 20, 2026" (or "from Dec 20, 2026"), converting only the format and keeping the same day, month, and year. Never change or guess the year. If a date is missing, say it is not recorded.',
   'Never invent values, dates, record ids, diagnoses, or sources. Use only the supplied context.',
@@ -298,8 +300,18 @@ export function calendarDate(value: unknown): string | null {
 }
 
 export function isProfileOverview(question: string): boolean {
-  return /\b(?:summary|summarize|summarise|overview|recap|latest|recent)\b/i.test(question)
-    || /\bhow am i\b/i.test(question);
+  return /\b(?:summary|summarize|summarise|overview|recap|latest|recent|overall)\b/i.test(question)
+    || /\bhow am i\b/i.test(question)
+    || /\b(?:my|current|all)\s+(?:markers?|results?|labs?|readings?|values?|levels?|numbers?|health|blood\s*work|lab\s*work)\b/i.test(question)
+    || /\b(?:how are|how do|what do|what are)\s+(?:my|the)\s+(?:markers?|results?|labs?|readings?|values?|levels?|reports?|records?|numbers?)\b/i.test(question)
+    || /\b(?:other|more|further|additional|extra|next|follow[\s-]?up)\s+(?:tests?|blood\s*work|lab\s*work|panels?|screenings?|checkups?)\b/i.test(question)
+    || /\b(?:what|which|any)\b.{0,35}\b(?:tests?|blood\s*work|lab\s*work|panels?|screenings?|checkups?)\b.{0,35}\b(?:recommend|suggest|consider|ask|get|do|need|worth|next)\b/i.test(question)
+    || /\b(?:recommend|suggest|consider)\b.{0,35}\b(?:tests?|blood\s*work|lab\s*work|panels?|screenings?|follow[\s-]?up)\b/i.test(question)
+    || /\b(?:anything|something|what|which|markers?|results?|labs?|values?|levels?)\b.{0,30}\b(?:watch|keep an eye|eye on|worry|concerning|concern|flagged|abnormal|out of range|off|elevated|high|low|attention|focus)\b/i.test(question)
+    || /\b(?:flagged|abnormal|out of range|borderline)\b/i.test(question)
+    || /\b(?:what else|anything else)\b.{0,25}\b(?:test|tested|check|watch|look at)\b/i.test(question)
+    || /\bshould i (?:get )?test(?:ed)?\b/i.test(question)
+    || /\b(?:doctor'?s?\s+visit|prepare|questions?\s+(?:for|to ask)\s+(?:my|the)\s+doctor)\b/i.test(question);
 }
 
 export function markerMatches(question: string, name: string): boolean {
@@ -312,15 +324,19 @@ export function markerMatches(question: string, name: string): boolean {
   }));
 }
 
-export function missingEvidenceAnswer(question: string, previous = ''): string {
+export function missingEvidenceAnswer(question: string, previous = '', hasProfileReadings = false): string {
   const subject = assistantSubjectWords(question).filter((word) => !/^\d+$/.test(word)).slice(0, 3).join(' ');
   const label = friendlySubject(subject);
   const primary = label
     ? `I couldn't find anything about ${label} in your records yet. If you upload or forward the report, I can walk you through what it says.`
-    : `I couldn't find a matching report in your records yet. If you upload or forward it, I can walk you through what it says.`;
+    : hasProfileReadings
+      ? `I couldn't find a matching report for that in your records yet, though I can walk you through your latest lab results if you'd like.`
+      : `I couldn't find a matching report in your records yet. If you upload or forward it, I can walk you through what it says.`;
   const alternate = label
     ? `I still couldn't find anything about ${label} in your records. Once you upload or forward the report, I can walk you through what it says.`
-    : `I still couldn't find a matching report in your records. Once you upload or forward it, I can walk you through what it says.`;
+    : hasProfileReadings
+      ? `I still couldn't find a matching report for that in your records, though I can review your latest lab results anytime.`
+      : `I still couldn't find a matching report in your records. Once you upload or forward it, I can walk you through what it says.`;
   return previous.trim() === primary ? alternate : primary;
 }
 

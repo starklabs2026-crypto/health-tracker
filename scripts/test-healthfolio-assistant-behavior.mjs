@@ -923,11 +923,11 @@ test('PostgreSQL enforces family authorization provenance and immutable grants',
 
 test('bounded context selection never authorizes citations to omitted records', async () => {
   const h = await harness();
-  const documents = Array.from({ length: 20 }, (_, index) => document(`doc-${index}`));
+  const documents = Array.from({ length: 30 }, (_, index) => document(`doc-${index}`));
   const readings = documents.flatMap((doc) => Array.from({ length: 50 }, () => reading(doc.id)));
   const selected = h.entry.buildMedicalContext('Summarize my health records', user, documents, readings, [], null);
   const context = JSON.parse(selected.text);
-  assert.equal(context.records.length, 12);
-  assert.equal(selected.documentIds.has('doc-12'), false);
+  assert.equal(context.records.length, 24);
+  assert.equal(selected.documentIds.has('doc-24'), false);
   assert.ok(context.records.flatMap((record) => record.readings).length <= 120);
 });

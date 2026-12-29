@@ -111,7 +111,7 @@ enum HealthFolioPreviewData {
     static let assistantMessages = [
         AssistantMessage(
             role: .assistant,
-            text: "Ask about records, flagged markers, prescriptions, imaging, or recent changes. Answers stay based on your uploaded documents."
+            text: "Hi! I can walk you through your lab results, prescriptions, and scans, or help you get ready for a doctor's visit. What would you like to know?"
         ),
         AssistantMessage(
             role: .user,
