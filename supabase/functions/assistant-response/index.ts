@@ -412,7 +412,7 @@ async function callOpenAI(
         type: 'input_text',
         text: JSON.stringify({
           question,
-          dateRule: 'Quote recordedAt and date exactly as YYYY-MM-DD. Never invent or change a year.',
+          dateRule: 'recordedAt and date are stored as YYYY-MM-DD. Show dates in a friendly exact form such as Dec 20, 2026, keeping the same day, month, and year. Never invent or change a year.',
           selectedProfileMedicalContext: JSON.parse(context),
         }),
       }],
