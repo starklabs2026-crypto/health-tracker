@@ -5,11 +5,11 @@ enum HealthFolioPreviewData {
     private static let juneReportDate = Calendar.current.date(from: DateComponents(year: 2026, month: 6, day: 25)) ?? Date.now
 
     static let metrics = [
-        HealthMetric(name: "Uric acid", value: "7.6 mg/dL", numericValue: 7.6, unit: "mg/dL", trend: "slightly above range", status: .attention, referenceRangeLabel: "3.5-7.2 mg/dL", referenceLow: 3.5, referenceHigh: 7.2, panel: "Metabolic panel", recordedAt: marchReportDate),
-        HealthMetric(name: "HDL cholesterol", value: "38 mg/dL", numericValue: 38, unit: "mg/dL", trend: "slightly below range", status: .attention, referenceRangeLabel: "40-60 mg/dL", referenceLow: 40, referenceHigh: 60, panel: "Lipid panel", recordedAt: marchReportDate),
+        HealthMetric(name: "Uric acid", value: "7.6 mg/dL", numericValue: 7.6, unit: "mg/dL", trend: "Above range", status: .attention, referenceRangeLabel: "3.5–7.2 mg/dL", referenceLow: 3.5, referenceHigh: 7.2, panel: "Metabolic panel", recordedAt: marchReportDate, rangeFlag: "high"),
+        HealthMetric(name: "HDL cholesterol", value: "38 mg/dL", numericValue: 38, unit: "mg/dL", trend: "Below range", status: .attention, referenceRangeLabel: "40–60 mg/dL", referenceLow: 40, referenceHigh: 60, panel: "Lipid panel", recordedAt: marchReportDate, rangeFlag: "low"),
         HealthMetric(name: "HbA1c", value: "5.4%", numericValue: 5.4, unit: "%", trend: "stable in range", status: .normal, referenceRangeLabel: "4.0-5.6%", referenceLow: 4, referenceHigh: 5.6, panel: "Diabetes screening", recordedAt: juneReportDate),
         HealthMetric(name: "Serum iron", value: "144 ug/dL", numericValue: 144, unit: "ug/dL", trend: "in range", status: .normal, referenceRangeLabel: "60-170 ug/dL", referenceLow: 60, referenceHigh: 170, panel: "Iron studies", recordedAt: juneReportDate),
-        HealthMetric(name: "Serum chloride", value: "108.6 mmol/L", numericValue: 108.6, unit: "mmol/L", trend: "slightly above range", status: .attention, referenceRangeLabel: "98-107 mmol/L", referenceLow: 98, referenceHigh: 107, panel: "Metabolic panel", recordedAt: marchReportDate),
+        HealthMetric(name: "Serum chloride", value: "108.6 mmol/L", numericValue: 108.6, unit: "mmol/L", trend: "Above range", status: .attention, referenceRangeLabel: "98–107 mmol/L", referenceLow: 98, referenceHigh: 107, panel: "Metabolic panel", recordedAt: marchReportDate, rangeFlag: "high"),
         HealthMetric(name: "Ferritin", value: "147.8 ng/mL", numericValue: 147.8, unit: "ng/mL", trend: "stable in range", status: .normal, referenceRangeLabel: "30-400 ng/mL", referenceLow: 30, referenceHigh: 400, panel: "Iron studies", recordedAt: juneReportDate)
     ]
 

@@ -1,23 +1,24 @@
 import SwiftUI
 
 struct NextActionCard: View {
-    let reviewCount: Int
+    let outOfRangeCount: Int
+    let hasRecords: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: "exclamationmark.circle")
+                Image(systemName: outOfRangeCount > 0 ? "exclamationmark.circle" : "plus.circle")
                     .font(.title3)
-                    .foregroundStyle(HealthFolioTheme.amber)
+                    .foregroundStyle(outOfRangeCount > 0 ? HealthFolioTheme.amber : HealthFolioTheme.blue)
                     .frame(width: 44, height: 44)
-                    .background(HealthFolioTheme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                    .background((outOfRangeCount > 0 ? HealthFolioTheme.amber : HealthFolioTheme.blue).opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Review \(reviewCount) records")
+                    Text(title)
                         .font(.headline)
                         .foregroundStyle(HealthFolioTheme.ink)
-                    Text("Confirm extracted values")
+                    Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -31,13 +32,26 @@ struct NextActionCard: View {
             .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 22))
         }
         .buttonStyle(.plain)
-        .accessibilityInputLabels(["Review records"])
+        .accessibilityInputLabels([title])
     }
 
+    private var title: String {
+        if outOfRangeCount > 0 {
+            return outOfRangeCount == 1 ? "1 result out of range" : "\(outOfRangeCount) results out of range"
+        }
+        return hasRecords ? "Add another report" : "Add a report"
+    }
+
+    private var subtitle: String {
+        if outOfRangeCount > 0 {
+            return "Open Records to see the latest values."
+        }
+        return "Upload a lab report, prescription, or scan."
+    }
 }
 
 #Preview {
-    NextActionCard(reviewCount: 4, action: {})
+    NextActionCard(outOfRangeCount: 2, hasRecords: true, action: {})
         .padding()
         .background(HealthFolioTheme.background)
 }

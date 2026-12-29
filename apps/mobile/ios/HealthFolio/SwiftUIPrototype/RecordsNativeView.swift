@@ -87,6 +87,7 @@ struct RecordsNativeView: View {
                     .frame(maxWidth: .infinity)
             }
             .padding()
+            .padding(.bottom, 96)
         }
         .background(HealthFolioTheme.background)
         .navigationTitle("Records")

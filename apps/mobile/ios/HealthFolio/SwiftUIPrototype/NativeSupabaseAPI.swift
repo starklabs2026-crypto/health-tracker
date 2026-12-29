@@ -442,13 +442,13 @@ actor NativeSupabaseAPI {
             guard let backendDocumentId = UUID(uuidString: document.id) else { throw error }
             throw NativeSupabaseError.uploadProcessing(
                 documentId: backendDocumentId,
-                message: "The file was uploaded, but HealthFolio could not start OCR. Tap Retry to try the same document again."
+                message: "The file was uploaded, but HealthFolio could not start reading it. Tap Retry to try again."
             )
         } catch {
             guard let backendDocumentId = UUID(uuidString: document.id) else { throw error }
             throw NativeSupabaseError.uploadProcessing(
                 documentId: backendDocumentId,
-                message: "The file was uploaded, but HealthFolio could not start OCR. Tap Retry to try the same document again."
+                message: "The file was uploaded, but HealthFolio could not start reading it. Tap Retry to try again."
             )
         }
 
@@ -467,7 +467,7 @@ actor NativeSupabaseAPI {
 
     private func ocrFailure(for document: DocumentRow) -> NativeSupabaseError {
         guard let documentId = UUID(uuidString: document.id) else {
-            return .backend(document.ocrError ?? "OCR could not read this file.")
+            return .backend(document.ocrError ?? "This file could not be read.")
         }
         return .ocrProcessing(
             documentId: documentId,
@@ -921,6 +921,24 @@ actor NativeSupabaseAPI {
         )
     }
 
+    func updateReading(id: UUID, value: Double, unit: String?) async throws {
+        let session = try await authenticatedSession()
+        var body: [String: Any] = [
+            "value": value,
+            "lastEditedAt": ISO8601DateFormatter().string(from: Date())
+        ]
+        if let unit, !unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["unit"] = unit
+        }
+        _ = try await request(
+            path: "/rest/v1/ParameterReading",
+            method: "PATCH",
+            session: session,
+            queryItems: [URLQueryItem(name: "id", value: "eq.\(id.uuidString.lowercased())")],
+            body: body
+        )
+    }
+
     private func authenticatedSession() async throws -> NativeSupabaseSession {
         try await sessions.session { [self] saved in
             try await refreshSession(saved)
@@ -1301,7 +1319,7 @@ actor NativeSupabaseAPI {
         let terminalStatuses = Set(["ready_for_review", "failed"])
         let deadline = Date().addingTimeInterval(timeout)
         guard let acceptedDocumentId = UUID(uuidString: documentId) else {
-            throw NativeSupabaseError.backend("OCR is still processing. Refresh Records to check it again.")
+            throw NativeSupabaseError.backend("This file is still being read. Refresh Records to check it again.")
         }
 
         func fetchAcceptedDocument() async throws -> DocumentDetail {
@@ -1312,7 +1330,7 @@ actor NativeSupabaseAPI {
             } catch {
                 throw NativeSupabaseError.ocrProcessing(
                     documentId: acceptedDocumentId,
-                    message: "OCR was accepted, but HealthFolio could not refresh its status. Tap Retry to check the same document again."
+                    message: "The file was accepted, but HealthFolio could not refresh its status. Tap Retry to check it again."
                 )
             }
         }
@@ -1326,7 +1344,7 @@ actor NativeSupabaseAPI {
         guard terminalStatuses.contains(detail.document.ocrStatus ?? "") else {
             throw NativeSupabaseError.ocrProcessing(
                 documentId: acceptedDocumentId,
-                message: "OCR is still processing. The document remains in Records; tap Retry to check it again."
+                message: "This file is still being read. It stays in Records; tap Retry to check it again."
             )
         }
         return detail
@@ -1593,23 +1611,34 @@ actor NativeSupabaseAPI {
         rangeContext: ParameterRangeContext? = nil
     ) -> HealthMetric {
         let range = reference?.resolvedRange(context: rangeContext)
+        let name = reference?.canonicalName ?? displayName(reading.parameterId)
+        let display = MarkerDisplay.normalize(
+            parameterId: reading.parameterId,
+            name: name,
+            value: reading.value,
+            unit: reading.unit ?? reference?.unit,
+            rangeLow: range?.min,
+            rangeHigh: range?.max,
+            qualitativeRange: reference?.rangeDefault.qualitativeNormal,
+            storedFlag: reading.rangeFlag
+        )
         return HealthMetric(
             id: UUID(uuidString: reading.id ?? "") ?? UUID(),
             parameterId: reading.parameterId,
             recordId: recordId,
             sourceTitle: sourceTitle,
-            name: reference?.canonicalName ?? displayName(reading.parameterId),
-            value: displayValue(value: reading.value, unit: reading.unit),
-            numericValue: reading.value,
-            unit: reading.unit,
-            trend: trend(for: reading.rangeFlag),
-            status: metricStatus(for: reading.rangeFlag),
-            referenceRangeLabel: referenceRangeLabel(range: range, qualitative: reference?.rangeDefault.qualitativeNormal, unit: reading.unit ?? reference?.unit),
-            referenceLow: range?.min,
-            referenceHigh: range?.max,
+            name: name,
+            value: display.valueText,
+            numericValue: display.value,
+            unit: display.unit,
+            trend: display.statusLabel ?? "",
+            status: metricStatus(for: display.rangeFlag),
+            referenceRangeLabel: display.rangeLabel,
+            referenceLow: display.rangeLow,
+            referenceHigh: display.rangeHigh,
             panel: reference?.panel,
             recordedAt: parseDate(reading.recordedAt) ?? Date.now,
-            rangeFlag: reading.rangeFlag,
+            rangeFlag: display.rangeFlag,
             readingStatus: reading.status
         )
     }
@@ -1793,15 +1822,15 @@ actor NativeSupabaseAPI {
             return document.ocrError ?? "This upload failed before a file was stored. Add the original PDF or image again."
         }
         if document.ocrStatus == "failed" {
-            return document.ocrError ?? "OCR needs another pass. The original file is still stored."
+            return document.ocrError ?? "This file needs another read. The original is still stored."
         }
         if document.ocrStatus == "queued" || document.ocrStatus == "processing" {
             return "HealthFolio is still reading this file."
         }
         if valueCount == 0 {
-            return "Uploaded to HealthFolio. OCR values will appear after processing."
+            return "Uploaded to HealthFolio. Values will appear after the file is read."
         }
-        return "\(valueCount) value\(valueCount == 1 ? "" : "s") extracted. \(reviewCount) need\(reviewCount == 1 ? "s" : "") review."
+        return "\(valueCount) value\(valueCount == 1 ? "" : "s") from this file."
     }
 
     private func subtitle(for document: DocumentRow, fallbackSource: String) -> String {
@@ -1824,49 +1853,6 @@ actor NativeSupabaseAPI {
             .replacingOccurrences(of: "_", with: " ")
             .replacingOccurrences(of: "-", with: " ")
             .capitalized
-    }
-
-    private func displayValue(value: Double?, unit: String?) -> String {
-        guard let value else { return "Pending" }
-        let formatted = value.truncatingRemainder(dividingBy: 1) == 0
-            ? String(format: "%.0f", value)
-            : String(format: "%.2f", value).replacingOccurrences(of: #"0+$"#, with: "", options: .regularExpression)
-        let cleanUnit = unit?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return cleanUnit.isEmpty ? formatted : "\(formatted) \(cleanUnit)"
-    }
-
-    private func referenceRangeLabel(range: NumericRange?, qualitative: String?, unit: String?) -> String? {
-        if let qualitative, !qualitative.isEmpty {
-            return qualitative
-        }
-        guard let range else { return nil }
-        let cleanUnit = unit?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let suffix = cleanUnit.isEmpty ? "" : " \(cleanUnit)"
-        switch (range.min, range.max) {
-        case (.some(let min), .some(let max)):
-            return "\(formatRangeNumber(min))-\(formatRangeNumber(max))\(suffix)"
-        case (.some(let min), nil):
-            return ">= \(formatRangeNumber(min))\(suffix)"
-        case (nil, .some(let max)):
-            return "<= \(formatRangeNumber(max))\(suffix)"
-        case (nil, nil):
-            return nil
-        }
-    }
-
-    private func formatRangeNumber(_ value: Double) -> String {
-        value.truncatingRemainder(dividingBy: 1) == 0
-            ? String(format: "%.0f", value)
-            : String(format: "%.1f", value)
-    }
-
-    private func trend(for rangeFlag: String?) -> String {
-        switch rangeFlag {
-        case "low": "below range"
-        case "high", "critical": "above range"
-        case "normal": "in range"
-        default: "verify"
-        }
     }
 
     private func metricStatus(for rangeFlag: String?) -> HealthMetric.Status {

@@ -17,9 +17,9 @@ struct HealthMetric: Identifiable, Hashable {
 
         var label: String {
             switch self {
-            case .normal: "normal"
-            case .attention: "review"
-            case .review: "verify"
+            case .normal: "In range"
+            case .attention: "Out of range"
+            case .review: ""
             }
         }
     }
