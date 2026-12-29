@@ -188,7 +188,7 @@ final class HealthFolioAppModel: ObservableObject {
     }
 
     var flaggedMetrics: [HealthMetric] {
-        latestMetrics.filter { $0.status != .normal }
+        latestMetrics.filter { $0.status == .attention }
     }
 
     var chronologicalAge: Int? {
@@ -1243,10 +1243,32 @@ final class HealthFolioAppModel: ObservableObject {
         return await CareReminderScheduler.shared.schedule(item)
     }
 
+    func addCareReminders(_ items: [CarePlanItem]) async -> CareReminderScheduleResult {
+        guard !items.isEmpty else { return .missingTitle }
+        var last: CareReminderScheduleResult = .scheduled
+        for item in items {
+            careItems.insert(item, at: 0)
+            last = await CareReminderScheduler.shared.schedule(item)
+        }
+        persistCareItems()
+        return last
+    }
+
+    func skipCareReminder(id: UUID) async {
+        guard let index = careItems.firstIndex(where: { $0.id == id }) else { return }
+        careItems[index].skippedAt = Date.now
+        careItems[index].completedAt = nil
+        persistCareItems()
+        await CareReminderScheduler.shared.cancel(id: id)
+    }
+
     func toggleCareReminderCompletion(id: UUID) async -> CareReminderScheduleResult? {
         guard let index = careItems.firstIndex(where: { $0.id == id }) else { return nil }
 
         careItems[index].completedAt = careItems[index].completedAt == nil ? Date.now : nil
+        if careItems[index].completedAt != nil {
+            careItems[index].skippedAt = nil
+        }
         let updatedItem = careItems[index]
         persistCareItems()
 
@@ -1665,7 +1687,7 @@ final class HealthFolioAppModel: ObservableObject {
             isSignedIn && signedInProfile?.id == accountID && uploads.contains(where: { $0.id == uploadId })
         }
         guard upload.fileURL != nil || upload.documentId != nil else {
-            failUpload(uploadId, localRecordId: upload.localRecordId, message: "Choose a PDF or image to run OCR.")
+            failUpload(uploadId, localRecordId: upload.localRecordId, message: "Choose a PDF or image to add.")
             return
         }
 
@@ -1673,7 +1695,7 @@ final class HealthFolioAppModel: ObservableObject {
         let targetProfileName = upload.ownerProfileName ?? profileName(for: targetProfileId)
         updateUpload(uploadId, status: .uploading, progress: 0.28, message: "Uploading to \(targetProfileName)")
         do {
-            updateUpload(uploadId, status: .processing, progress: 0.62, message: "Reading with OCR")
+            updateUpload(uploadId, status: .processing, progress: 0.62, message: "Reading the file")
             let record: HealthRecord
             if upload.fileURL == nil, let documentId = upload.documentId {
                 record = try await supabase.resumeOCRProcessing(
@@ -2488,6 +2510,17 @@ final class HealthFolioAppModel: ObservableObject {
 
     private func inferRecordKind(from name: String) -> HealthRecordKind {
         HealthRecordKind.infer(from: name)
+    }
+
+    func updateMarkerValue(_ metric: HealthMetric, value: Double) async -> Bool {
+        do {
+            try await supabase.updateReading(id: metric.id, value: value, unit: metric.unit)
+            await loadLiveData()
+            return true
+        } catch {
+            sessionMessage = friendlySessionMessage(error)
+            return false
+        }
     }
 
     func updateRecordCategory(_ record: HealthRecord, to category: HealthRecordKind) async -> Bool {

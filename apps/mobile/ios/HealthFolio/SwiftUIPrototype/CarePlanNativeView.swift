@@ -2,78 +2,73 @@ import SwiftUI
 
 struct CarePlanNativeView: View {
     @EnvironmentObject private var model: HealthFolioAppModel
-    @State private var selectedKind = CarePlanKind.medicine
-    @State private var title = ""
-    @State private var dosage = ""
-    @State private var timing = "After food"
-    @State private var details = ""
-    @State private var sourceNote = ""
-    @State private var selectedRecordId: UUID?
-    @State private var date = Date.now
-    @State private var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date.now) ?? Date.now
-    @State private var isSaving = false
+    @State private var isAdding = false
+    @State private var addFromPrescription = false
     @State private var statusMessage: String?
     @State private var reminderPendingDeletion: CarePlanItem?
     @State private var isShowingDeleteConfirmation = false
 
-    private var linkableRecords: [HealthRecord] {
-        model.linkableCareRecords(for: selectedKind)
+    private var todayMedicines: [CarePlanItem] {
+        model.careItems
+            .filter { $0.kind == .medicine && $0.isDueToday() }
+            .sorted { $0.dueAt() < $1.dueAt() }
     }
 
-    private var medicineItems: [CarePlanItem] {
-        model.sortedCareItems.filter { $0.kind == .medicine }
+    private var upcomingCare: [CarePlanItem] {
+        model.sortedCareItems.filter { $0.kind != .medicine || !$0.isDueToday() }
     }
 
-    private var careShareText: String {
-        model.careSummaryShareText()
+    private var prescriptions: [HealthRecord] {
+        model.records.filter { $0.category == .prescription }
+    }
+
+    private var takenToday: Int {
+        todayMedicines.filter(\.isCompleted).count
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: HealthFolioTheme.spacing) {
-                CareSummaryCard(
-                    medicineCount: model.medicineReminderCount,
-                    followUpCount: model.followUpReminderCount,
-                    dueTodayCount: model.dueTodayReminderCount,
-                    shareText: careShareText
-                )
-
-                CareReminderFormView(
-                    selectedKind: $selectedKind,
-                    title: $title,
-                    dosage: $dosage,
-                    timing: $timing,
-                    details: $details,
-                    sourceNote: $sourceNote,
-                    selectedRecordId: $selectedRecordId,
-                    date: $date,
-                    time: $time,
-                    linkableRecords: linkableRecords,
-                    statusMessage: statusMessage,
-                    isSaving: isSaving,
-                    saveAction: saveReminder
-                )
-
-                if !medicineItems.isEmpty {
-                    MedicineSummaryTable(items: medicineItems)
+                if todayMedicines.isEmpty && upcomingCare.isEmpty {
+                    emptyState
+                } else {
+                    todaySection
+                    upcomingSection
                 }
 
-                NativeSectionHeader(title: "Upcoming", systemImage: "clock")
+                if let statusMessage {
+                    Text(statusMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
 
-                CareReminderListView(
-                    items: model.sortedCareItems,
-                    records: model.records,
-                    toggleAction: toggleDone,
-                    deleteAction: confirmDelete
-                )
+                Text("Reminders are for your own tracking and don't change your prescription.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding()
+            .padding(.bottom, 110)
         }
         .background(HealthFolioTheme.background)
-        .keyboardAvoiding()
-        .navigationTitle("Care plan")
-        .navigationDestination(for: HealthRecord.self) { record in
-            DocumentDetailNativeView(record: record)
+        .navigationTitle("Care")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Add", systemImage: "plus") {
+                    addFromPrescription = false
+                    isAdding = true
+                }
+                .accessibilityLabel("Add a reminder")
+            }
+        }
+        .sheet(isPresented: $isAdding) {
+            NavigationStack {
+                CareReminderSheet(prefillFromPrescription: addFromPrescription) { message in
+                    statusMessage = message
+                }
+            }
+            .presentationDetents([.large])
         }
         .confirmationDialog(
             "Remove reminder?",
@@ -88,65 +83,105 @@ struct CarePlanNativeView: View {
                 reminderPendingDeletion = nil
             }
         } message: { item in
-            Text("This cancels the scheduled notification for \(item.title).")
-        }
-        .onChange(of: selectedKind) { _ in
-            resetInvalidLinkedRecord()
+            Text("This cancels the reminder for \(item.title).")
         }
     }
 
-    private func saveReminder() {
-        guard !isSaving else { return }
-        isSaving = true
-        statusMessage = nil
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "bell")
+                .font(.title)
+                .foregroundStyle(HealthFolioTheme.blue)
+            Text("No reminders yet")
+                .font(.title3.bold())
+            Text("Add a medicine, test, or visit to see today's schedule.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
 
-        let linkedRecord = model.record(with: selectedRecordId)
-        Task {
-            let result = await model.addCareReminder(
-                kind: selectedKind,
-                title: title,
-                detail: reminderDetail,
-                date: date,
-                time: time,
-                sourceNote: sourceNote,
-                linkedRecord: linkedRecord
-            )
+            Button("Add a medicine") {
+                addFromPrescription = false
+                isAdding = true
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
 
-            statusMessage = result.message
-            isSaving = false
+            if !prescriptions.isEmpty {
+                Button("Add from a prescription") {
+                    addFromPrescription = true
+                    isAdding = true
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+    }
 
-            if result != .missingTitle {
-                resetForm()
+    private var todaySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            NativeSectionHeader(title: "Today", systemImage: "sun.max")
+            if todayMedicines.isEmpty {
+                Text("No medicines scheduled for today.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("\(takenToday) of \(todayMedicines.count) taken today")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(HealthFolioTheme.ink)
+
+                ForEach(groupedToday, id: \.label) { group in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(group.label)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(group.items) { item in
+                            CareDoseRow(
+                                item: item,
+                                onTaken: { toggleDone(item) },
+                                onSkip: { skip(item) },
+                                onDelete: { confirmDelete(item) }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
-    private func resetForm() {
-        selectedKind = .medicine
-        title = ""
-        dosage = ""
-        timing = "After food"
-        details = ""
-        sourceNote = ""
-        selectedRecordId = nil
-        date = Date.now
-        time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date.now) ?? Date.now
-    }
-
-    private func resetInvalidLinkedRecord() {
-        guard let selectedRecordId else { return }
-        if !linkableRecords.contains(where: { $0.id == selectedRecordId }) {
-            self.selectedRecordId = nil
+    private var upcomingSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            NativeSectionHeader(title: "Tests and visits", systemImage: "calendar")
+            if upcomingCare.isEmpty {
+                Text("No upcoming tests or visits.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(upcomingCare) { item in
+                    CarePlanRow(
+                        item: item,
+                        linkedRecord: model.record(with: item.linkedRecordId),
+                        onToggleDone: { toggleDone(item) },
+                        onDelete: { confirmDelete(item) }
+                    )
+                }
+            }
         }
     }
 
-    private var reminderDetail: String {
-        if selectedKind == .medicine {
-            return [dosage.trimmingCharacters(in: .whitespacesAndNewlines), timing, details.trimmingCharacters(in: .whitespacesAndNewlines)]
-                .filter { !$0.isEmpty }
-                .joined(separator: " - ")
+    private var groupedToday: [(label: String, items: [CarePlanItem])] {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        var groups: [(String, [CarePlanItem])] = []
+        for item in todayMedicines {
+            let label = formatter.string(from: item.dueAt())
+            if let index = groups.firstIndex(where: { $0.0 == label }) {
+                groups[index].1.append(item)
+            } else {
+                groups.append((label, [item]))
+            }
         }
-        return details
+        return groups.map { (label: $0.0, items: $0.1) }
     }
 
     private func toggleDone(_ item: CarePlanItem) {
@@ -154,6 +189,13 @@ struct CarePlanNativeView: View {
             if let result = await model.toggleCareReminderCompletion(id: item.id) {
                 statusMessage = result.message
             }
+        }
+    }
+
+    private func skip(_ item: CarePlanItem) {
+        Task {
+            await model.skipCareReminder(id: item.id)
+            statusMessage = "Skipped \(item.title)."
         }
     }
 
@@ -165,308 +207,263 @@ struct CarePlanNativeView: View {
     private func removeReminder(_ item: CarePlanItem) {
         Task {
             await model.removeCareReminder(id: item.id)
-            statusMessage = "Reminder removed and notification cancelled."
+            statusMessage = "Reminder removed."
             reminderPendingDeletion = nil
         }
     }
 }
 
-private struct CareReminderFormView: View {
-    @Binding var selectedKind: CarePlanKind
-    @Binding var title: String
-    @Binding var dosage: String
-    @Binding var timing: String
-    @Binding var details: String
-    @Binding var sourceNote: String
-    @Binding var selectedRecordId: UUID?
-    @Binding var date: Date
-    @Binding var time: Date
-
-    let linkableRecords: [HealthRecord]
-    let statusMessage: String?
-    let isSaving: Bool
-    let saveAction: () -> Void
-
-    private let timingOptions = ["Before food", "After food", "With food", "Bedtime", "As needed"]
+private struct CareDoseRow: View {
+    let item: CarePlanItem
+    let onTaken: () -> Void
+    let onSkip: () -> Void
+    let onDelete: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
-            NativeSectionHeader(title: "Add reminder", systemImage: "bell")
-
-            Picker("Reminder type", selection: $selectedKind) {
-                ForEach(CarePlanKind.allCases) { kind in
-                    Text(kind.label).tag(kind)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title)
+                        .font(.headline)
+                    Text(item.detail.isEmpty ? "Dose not set" : item.detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if item.isCompleted {
+                    Text("Taken")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(HealthFolioTheme.green)
+                } else if item.isSkipped {
+                    Text("Skipped")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
             }
-            .pickerStyle(.segmented)
 
-            if selectedKind == .medicine {
-                VStack(alignment: .leading, spacing: 12) {
-                    TextField("Medicine name", text: $title)
-                        .textFieldStyle(.roundedBorder)
-                        .textInputAutocapitalization(.words)
+            HStack(spacing: 10) {
+                Button(item.isCompleted ? "Undo" : "Taken", action: onTaken)
+                    .buttonStyle(.borderedProminent)
+                Button("Skip", action: onSkip)
+                    .buttonStyle(.bordered)
+                    .disabled(item.isSkipped)
+                Spacer()
+                Button("Remove", role: .destructive, action: onDelete)
+                    .font(.caption.weight(.semibold))
+            }
+        }
+        .padding()
+        .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 20))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(HealthFolioTheme.border, lineWidth: 1)
+        }
+    }
+}
 
-                    TextField("Dosage, e.g. 500 mg", text: $dosage)
-                        .textFieldStyle(.roundedBorder)
-                        .textInputAutocapitalization(.never)
+private struct CareReminderSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var model: HealthFolioAppModel
+    let prefillFromPrescription: Bool
+    let onSaved: (String) -> Void
 
-                    Picker("Timing", selection: $timing) {
-                        ForEach(timingOptions, id: \.self) { option in
-                            Text(option).tag(option)
+    @State private var kind = CarePlanKind.medicine
+    @State private var title = ""
+    @State private var dose = ""
+    @State private var frequency = CareDoseFrequency.once
+    @State private var customTime = CarePlanSchedule.clock(hour: 9, on: Date())
+    @State private var food = CareFoodTiming.after
+    @State private var startDate = Date()
+    @State private var days = 7
+    @State private var note = ""
+    @State private var selectedRecordId: UUID?
+    @State private var selectedPrescriptionId: UUID?
+    @State private var isSaving = false
+    @State private var message: String?
+
+    private var prescriptions: [HealthRecord] {
+        model.records.filter { $0.category == .prescription }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Picker("Type", selection: $kind) {
+                    Text("Medicine").tag(CarePlanKind.medicine)
+                    Text("Test").tag(CarePlanKind.test)
+                    Text("Visit").tag(CarePlanKind.visit)
+                }
+                .pickerStyle(.segmented)
+
+                if prefillFromPrescription, !prescriptions.isEmpty {
+                    Picker("Prescription", selection: $selectedPrescriptionId) {
+                        Text("Choose a prescription").tag(nil as UUID?)
+                        ForEach(prescriptions) { record in
+                            Text(record.title).tag(Optional(record.id))
                         }
                     }
-                    .pickerStyle(.menu)
-
-                    TextField("Instructions, e.g. twice daily", text: $details, axis: .vertical)
-                        .lineLimit(2...4)
-                        .textFieldStyle(.roundedBorder)
+                    .onChange(of: selectedPrescriptionId) { id in
+                        applyPrescription(id)
+                    }
                 }
-                .padding()
-                .background(HealthFolioTheme.blueSoft, in: RoundedRectangle(cornerRadius: 18))
-            } else {
-                TextField(selectedKind.inputLabel, text: $title)
-                    .textFieldStyle(.roundedBorder)
-                    .textInputAutocapitalization(.words)
-                    .accessibilityLabel(selectedKind.inputLabel)
 
-                TextField("Details", text: $details, axis: .vertical)
+                TextField(kind == .medicine ? "Medicine name" : kind.inputLabel, text: $title)
+                    .textFieldStyle(.roundedBorder)
+
+                if kind == .medicine {
+                    TextField("Dose", text: $dose)
+                        .textFieldStyle(.roundedBorder)
+
+                    Picker("How often", selection: $frequency) {
+                        ForEach(CareDoseFrequency.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+
+                    if frequency == .custom {
+                        DatePicker("Time", selection: $customTime, displayedComponents: .hourAndMinute)
+                    } else {
+                        Text(suggestedTimesLabel)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Picker("Food", selection: $food) {
+                        ForEach(CareFoodTiming.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } else {
+                    DatePicker("Time", selection: $customTime, displayedComponents: .hourAndMinute)
+                }
+
+                DatePicker("Start date", selection: $startDate, displayedComponents: .date)
+                if kind == .medicine {
+                    Stepper("\(days) day\(days == 1 ? "" : "s")", value: $days, in: 1...90)
+                }
+
+                TextField("Note (optional)", text: $note, axis: .vertical)
                     .lineLimit(2...4)
                     .textFieldStyle(.roundedBorder)
-            }
 
-            DatePicker("Date", selection: $date, in: Date.now..., displayedComponents: .date)
-            DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
-
-            TextField("Source note", text: $sourceNote, axis: .vertical)
-                .lineLimit(2...3)
-                .textFieldStyle(.roundedBorder)
-
-            RecordLinkPicker(linkableRecords: linkableRecords, selectedRecordId: $selectedRecordId)
-
-            if let statusMessage {
-                Label(statusMessage, systemImage: "bell.badge")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            Button(isSaving ? "Saving" : "Save reminder", systemImage: "checkmark.circle.fill", action: saveAction)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(isSaving)
-        }
-        .padding()
-        .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: HealthFolioTheme.cardRadius))
-    }
-}
-
-private struct RecordLinkPicker: View {
-    let linkableRecords: [HealthRecord]
-    @Binding var selectedRecordId: UUID?
-
-    var body: some View {
-        if linkableRecords.isEmpty {
-            Label("Upload a prescription, lab, imaging report, or doctor note to link it here.", systemImage: "doc.badge.plus")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            Picker("Linked record", selection: $selectedRecordId) {
-                Text("No linked record").tag(nil as UUID?)
-                ForEach(linkableRecords) { record in
-                    Text(record.title).tag(Optional(record.id))
-                }
-            }
-        }
-    }
-}
-
-private struct CareReminderListView: View {
-    let items: [CarePlanItem]
-    let records: [HealthRecord]
-    let toggleAction: (CarePlanItem) -> Void
-    let deleteAction: (CarePlanItem) -> Void
-
-    var body: some View {
-        if items.isEmpty {
-            EmptyCareReminderState()
-        } else {
-            LazyVStack(spacing: 12) {
-                ForEach(items) { item in
-                    CarePlanRow(
-                        item: item,
-                        linkedRecord: linkedRecord(for: item),
-                        onToggleDone: { toggleAction(item) },
-                        onDelete: { deleteAction(item) }
-                    )
-                }
-            }
-        }
-    }
-
-    private func linkedRecord(for item: CarePlanItem) -> HealthRecord? {
-        guard let linkedRecordId = item.linkedRecordId else { return nil }
-        return records.first { $0.id == linkedRecordId }
-    }
-}
-
-private struct EmptyCareReminderState: View {
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "bell")
-                .font(.title2)
-                .foregroundStyle(HealthFolioTheme.blue)
-                .accessibilityHidden(true)
-
-            Text("No reminders")
-                .font(.headline)
-                .foregroundStyle(HealthFolioTheme.ink)
-
-            Text("Add medicines, tests, or doctor visits.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
-    }
-}
-
-private struct CareSummaryCard: View {
-    let medicineCount: Int
-    let followUpCount: Int
-    let dueTodayCount: Int
-    let shareText: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                CareSummaryStat(label: "Medicines", value: medicineCount)
-                CareSummaryStat(label: "Follow-ups", value: followUpCount)
-                CareSummaryStat(label: "Today", value: dueTodayCount)
-            }
-
-            Text("Reminders organize your own records. They do not change dosage or medical instructions.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            if medicineCount + followUpCount > 0 {
-                ShareLink(item: shareText) {
-                    Label("Share care summary", systemImage: "square.and.arrow.up")
-                        .font(.subheadline.bold())
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-            }
-        }
-        .padding()
-        .background(HealthFolioTheme.blueSoft, in: RoundedRectangle(cornerRadius: HealthFolioTheme.cardRadius))
-    }
-}
-
-private struct CareSummaryStat: View {
-    let label: String
-    let value: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value, format: .number)
-                .font(.title3.bold())
-                .foregroundStyle(HealthFolioTheme.ink)
-            Text(label)
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 16))
-    }
-}
-
-private struct MedicineSummaryTable: View {
-    let items: [CarePlanItem]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            NativeSectionHeader(title: "Medicine summary", systemImage: "pills")
-
-            VStack(spacing: 0) {
-                MedicineSummaryHeader()
-
-                ForEach(items.prefix(6)) { item in
-                    Divider()
-                    MedicineSummaryRow(item: item)
+                Picker("Linked record", selection: $selectedRecordId) {
+                    Text("No linked record").tag(nil as UUID?)
+                    ForEach(model.records) { record in
+                        Text(record.title).tag(Optional(record.id))
+                    }
                 }
 
-                if items.count > 6 {
-                    Divider()
-                    Text("\(items.count - 6) more medicine reminder\(items.count - 6 == 1 ? "" : "s") in Upcoming.")
-                        .font(.caption.bold())
+                if let message {
+                    Text(message)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
                 }
             }
-            .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 20))
-            .overlay {
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(HealthFolioTheme.border, lineWidth: 1)
+            .padding()
+            .padding(.bottom, 88)
+        }
+        .background(HealthFolioTheme.background)
+        .navigationTitle("Add reminder")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Close", action: dismiss.callAsFunction)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button(isSaving ? "Saving" : "Save") {
+                Task { await save() }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .frame(maxWidth: .infinity)
+            .padding()
+            .background(.bar)
+            .disabled(isSaving)
+        }
+        .onAppear {
+            if prefillFromPrescription, selectedPrescriptionId == nil {
+                selectedPrescriptionId = prescriptions.first?.id
+                applyPrescription(selectedPrescriptionId)
             }
         }
     }
-}
 
-private struct MedicineSummaryHeader: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            Text("Medicine")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Dose / timing")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Next")
-                .frame(width: 74, alignment: .trailing)
-        }
-        .font(.caption.bold())
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-    }
-}
-
-private struct MedicineSummaryRow: View {
-    let item: CarePlanItem
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(item.title)
-                .font(.subheadline.bold())
-                .foregroundStyle(HealthFolioTheme.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text(doseTiming)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(item.dueAt(), format: .dateTime.month(.abbreviated).day())
-                    .font(.subheadline.bold())
-                Text(item.dueAt(), format: .dateTime.hour().minute())
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: 74, alignment: .trailing)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
+    private var suggestedTimesLabel: String {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        let times = CarePlanSchedule.times(for: frequency, custom: [customTime])
+        return "Times: " + times.map { formatter.string(from: $0) }.joined(separator: " and ")
     }
 
-    private var doseTiming: String {
-        let value = item.detail.trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? "Not set" : value
+    private func applyPrescription(_ id: UUID?) {
+        guard let record = model.record(with: id) else { return }
+        selectedRecordId = record.id
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            title = record.title
+        }
+        if dose.isEmpty {
+            dose = firstDoseHint(from: record)
+        }
+        if note.isEmpty {
+            note = record.notes
+        }
+        frequency = frequencyHint(from: record)
+    }
+
+    private func firstDoseHint(from record: HealthRecord) -> String {
+        let text = "\(record.notes) \(record.subtitle)"
+        if let match = text.range(of: #"\d+(\.\d+)?\s?(mg|mcg|g|ml|IU)"#, options: [.regularExpression, .caseInsensitive]) {
+            return String(text[match])
+        }
+        return ""
+    }
+
+    private func frequencyHint(from record: HealthRecord) -> CareDoseFrequency {
+        let text = record.notes.lowercased()
+        if text.contains("three times") || text.contains("tds") || text.contains("tid") { return .thrice }
+        if text.contains("twice") || text.contains("bd") || text.contains("bid") { return .twice }
+        return .once
+    }
+
+    @MainActor
+    private func save() async {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            message = "Add a name."
+            return
+        }
+        isSaving = true
+        let linked = model.record(with: selectedRecordId)
+        let times = kind == .medicine
+            ? CarePlanSchedule.times(for: frequency, custom: [customTime], on: startDate)
+            : [customTime]
+        let dayCount = kind == .medicine ? days : 1
+        let detailParts = kind == .medicine
+            ? [dose, food.detailLabel, frequency.label]
+            : [note]
+        let detail = detailParts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let items = CarePlanSchedule.occurrences(start: startDate, days: dayCount, times: times).map { occurrence in
+            CarePlanItem(
+                kind: kind,
+                title: trimmed,
+                detail: detail,
+                date: occurrence.date,
+                time: occurrence.time,
+                sourceNote: note,
+                linkedRecordId: linked?.id,
+                linkedRecordTitle: linked?.title
+            )
+        }
+        let result = await model.addCareReminders(items)
+        isSaving = false
+        onSaved(result.message)
+        if result != .missingTitle {
+            dismiss()
+        } else {
+            message = result.message
+        }
     }
 }
 

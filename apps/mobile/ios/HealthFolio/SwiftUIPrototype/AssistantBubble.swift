@@ -29,7 +29,7 @@ struct AssistantBubble: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
-            if isUser { Spacer(minLength: 48) }
+            if isUser { Spacer(minLength: 56) }
 
             VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
                 if showsTimestamp {
@@ -45,9 +45,9 @@ struct AssistantBubble: View {
                     .foregroundStyle(isUser ? Color.white : HealthFolioTheme.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 320, alignment: .leading)
+                    .frame(maxWidth: 520, alignment: .leading)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
+                    .padding(.vertical, 12)
                     .background(isUser ? HealthFolioTheme.blue : HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -120,7 +120,7 @@ struct AssistantBubble: View {
                 }
             }
 
-            if !isUser { Spacer(minLength: 48) }
+            if !isUser { Spacer(minLength: 56) }
         }
         .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
         .accessibilityElement(children: .contain)
@@ -208,9 +208,13 @@ struct AssistantFormattedText: View {
 
     private var lines: [(text: String, isBullet: Bool)] {
         text.split(separator: "\n", omittingEmptySubsequences: false).map { raw in
-            let value = String(raw)
-            if value.hasPrefix("- ") || value.hasPrefix("* ") {
-                return (String(value.dropFirst(2)), true)
+            var value = String(raw).trimmingCharacters(in: .whitespaces)
+            if value.hasPrefix("- ") || value.hasPrefix("* ") || value.hasPrefix("• ") {
+                value = String(value.dropFirst(2))
+                return (value, true)
+            }
+            if let match = value.range(of: #"^\d+\.\s+"#, options: .regularExpression) {
+                return (String(value[match.upperBound...]), true)
             }
             return (value, false)
         }
@@ -223,7 +227,7 @@ struct AssistantFormattedText: View {
         ) {
             return Text(attributed)
         }
-        return Text(value)
+        return Text(value.replacingOccurrences(of: "**", with: ""))
     }
 }
 

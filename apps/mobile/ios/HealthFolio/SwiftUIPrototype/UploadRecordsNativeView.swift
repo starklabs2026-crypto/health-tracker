@@ -24,19 +24,19 @@ struct UploadRecordsNativeView: View {
                 if !model.isSignedIn {
                     AuthRequiredCard(
                         title: "Sign in before upload",
-                        message: "Open Profile, sign in once, then HealthFolio can route uploads to the selected profile."
+                        message: "Sign in from Profile, then add files for this profile."
                     )
                 }
 
                 UploadTargetCard()
                 UploadGuidanceCard()
 
-                NativeSectionHeader(title: "Source", systemImage: "square.and.arrow.up")
+                NativeSectionHeader(title: "Add from", systemImage: "square.and.arrow.up")
 
                 LazyVGrid(columns: columns, spacing: 12) {
                     SourceChoiceCard(
                         title: "Files",
-                        subtitle: "PDF, image",
+                        subtitle: "PDF or image",
                         systemImage: "doc.badge.plus",
                         isPrimary: true
                     ) {
@@ -46,7 +46,7 @@ struct UploadRecordsNativeView: View {
                     PhotosPicker(selection: $photoSelections, maxSelectionCount: 12, matching: .images) {
                         SourceChoiceCardContent(
                             title: "Photos",
-                            subtitle: "Multi-select",
+                            subtitle: "Pick several",
                             systemImage: "photo.on.rectangle",
                             isPrimary: false
                         )
@@ -55,7 +55,7 @@ struct UploadRecordsNativeView: View {
 
                     SourceChoiceCard(
                         title: "Prescription",
-                        subtitle: "Rx source",
+                        subtitle: "Photo or PDF",
                         systemImage: "pills",
                         isPrimary: false
                     ) {
@@ -63,7 +63,7 @@ struct UploadRecordsNativeView: View {
                     }
                 }
 
-                Text("Uploads route to \(model.profile.displayName). HealthFolio reads medical PDFs and images, flags unclear OCR, and keeps originals private unless you share them.")
+                Text("Adding to \(model.profile.displayName)'s records. Your files stay private unless you share them.")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
@@ -72,12 +72,12 @@ struct UploadRecordsNativeView: View {
                     UploadStatusBanner(message: error)
                 }
 
-                NativeSectionHeader(title: "Queue", systemImage: "activity")
+                NativeSectionHeader(title: "Uploads", systemImage: "activity")
                 if model.uploads.isEmpty {
                     EmptyRecordsState(
                         searchText: "",
-                        title: "No uploads yet",
-                        emptyMessage: "Choose Files or Photos to add a medical record."
+                        title: "Nothing uploaded yet",
+                        emptyMessage: "Choose Files or Photos to add a record."
                     )
                 } else {
                     ForEach(model.uploads) { item in
@@ -99,6 +99,7 @@ struct UploadRecordsNativeView: View {
                 }
             }
             .padding()
+            .padding(.top, 8)
         }
         .background(HealthFolioTheme.background)
         .overlay {
@@ -118,8 +119,9 @@ struct UploadRecordsNativeView: View {
         .animation(.easeInOut(duration: 0.18), value: model.isShowingFirstLaunchGuide)
         .navigationTitle("Add record")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItem(placement: .cancellationAction) {
                 Button("Close", action: dismiss.callAsFunction)
+                    .font(.body.weight(.semibold))
             }
         }
         .fileImporter(
@@ -134,13 +136,13 @@ struct UploadRecordsNativeView: View {
         .navigationDestination(for: HealthRecord.self) { record in
             DocumentDetailNativeView(record: record)
         }
-        .alert("Verify prescription OCR", isPresented: $isShowingPrescriptionWarning) {
+        .alert("Add a prescription", isPresented: $isShowingPrescriptionWarning) {
             Button("Choose file") {
                 showImporter(source: "Prescription")
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Prescription images can be misread. Review extracted text before relying on it.")
+            Text("Use a clear photo or PDF of the prescription.")
         }
     }
 
@@ -521,7 +523,7 @@ private struct UploadQueueRow: View {
 
                 if item.status == .failed || item.status == .analyzed {
                     Button(role: .destructive, action: onRemove) {
-                        Label("Remove from queue", systemImage: "trash")
+                        Label("Remove upload", systemImage: "trash")
                     }
                     .labelStyle(.iconOnly)
                     .frame(minWidth: 34, minHeight: 34)

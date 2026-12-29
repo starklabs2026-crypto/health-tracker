@@ -2,7 +2,7 @@ import Foundation
 
 enum HealthFolioUserFacingCopy {
     static let genericRequestFailure = "HealthFolio could not complete this request. Please try again."
-    static let genericOCRFailure = "OCR could not read this file. Tap Retry to run OCR again."
+    static let genericOCRFailure = "This file could not be read. Tap Retry to try again."
 
     static func sanitized(_ raw: String, fallback: String = genericRequestFailure) -> String {
         let message = raw.replacingOccurrences(of: "null", with: "missing value")
@@ -24,7 +24,7 @@ enum HealthFolioUserFacingCopy {
         }
         if message.localizedCaseInsensitiveContains("timed out")
             || message.localizedCaseInsensitiveContains("timeout") {
-            return "OCR timed out. Tap Retry to try this document again."
+            return "Reading this file took too long. Tap Retry to try again."
         }
         if looksInternal(message) { return genericOCRFailure }
         return sanitized(message, fallback: genericOCRFailure)

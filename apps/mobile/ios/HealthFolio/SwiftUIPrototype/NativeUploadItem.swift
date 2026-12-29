@@ -45,7 +45,7 @@ struct NativeUploadItem: Identifiable, Hashable {
         fileURL: URL? = nil,
         ownerProfileId: String? = nil,
         ownerProfileName: String? = nil,
-        message: String = "Queued for OCR"
+        message: String = "Waiting to upload"
     ) {
         self.id = id
         self.name = name

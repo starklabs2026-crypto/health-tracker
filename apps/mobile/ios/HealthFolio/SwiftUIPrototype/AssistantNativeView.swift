@@ -66,7 +66,7 @@ struct AssistantNativeView: View {
                     .padding(.vertical, 8)
                     .background(HealthFolioTheme.blue, in: Capsule())
                     .foregroundStyle(.white)
-                    .padding(.bottom, 92)
+                    .padding(.bottom, 12)
                     .accessibilityLabel("Jump to newest message")
                 }
             }
@@ -99,7 +99,7 @@ struct AssistantNativeView: View {
                             .font(.largeTitle)
                             .accessibilityHidden(true)
                         Text("Source unavailable").font(.headline)
-                        Text("This record is no longer loaded for the current profile.")
+                        Text("This record is no longer available for this profile.")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -149,7 +149,7 @@ struct AssistantNativeView: View {
                 .accessibilityElement(children: .combine)
             }
 
-            Text("Based on uploaded records and extracted readings. No diagnosis or medication dosing.")
+            Text("Answers use your uploaded records. This is not a diagnosis.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -172,26 +172,19 @@ struct AssistantNativeView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            ForEach(suggestedQuestions, id: \.self) { prompt in
+            FlexibleChipWrap(items: suggestedQuestions) { prompt in
                 Button { ask(prompt, clearsComposer: false) } label: {
-                    HStack {
-                        Text(prompt)
-                            .font(.subheadline)
-                            .foregroundStyle(HealthFolioTheme.ink)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.up.left")
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .frame(minHeight: 44)
-                    .background(HealthFolioTheme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(HealthFolioTheme.border, lineWidth: 1)
-                    }
+                    Text(prompt)
+                        .font(.subheadline)
+                        .foregroundStyle(HealthFolioTheme.ink)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
+                        .background(HealthFolioTheme.card, in: Capsule())
+                        .overlay {
+                            Capsule().stroke(HealthFolioTheme.border, lineWidth: 1)
+                        }
                 }
                 .buttonStyle(.plain)
                 .disabled(model.isSwitchingProfile)
@@ -256,7 +249,7 @@ struct AssistantNativeView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
-        .padding(.bottom, 8)
+        .padding(.bottom, 12)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(.regularMaterial)
@@ -327,6 +320,19 @@ private struct AssistantStat: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(value) \(label)")
+    }
+}
+
+private struct FlexibleChipWrap<Item: Hashable, Content: View>: View {
+    let items: [Item]
+    let content: (Item) -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(items, id: \.self) { item in
+                content(item)
+            }
+        }
     }
 }
 
