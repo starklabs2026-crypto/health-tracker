@@ -136,13 +136,21 @@ final class HealthFolioAppModel: ObservableObject {
         #endif
     }
 
-    var healthScore: Int {
-        let total = records.count
-        let ready = records.count { $0.status == .ready }
-        let flagged = records.reduce(0) { $0 + $1.flaggedCount }
-        let avgTrust = records.isEmpty ? 0 : records.reduce(0) { $0 + $1.trust } / records.count
-        let base = 50 + min(20, total * 2) + min(20, ready * 3) + min(10, avgTrust / 10)
-        return records.isEmpty ? 0 : max(40, min(96, base - min(18, flagged * 3)))
+    var healthScoreResult: HealthScore.Result {
+        HealthScore.compute(
+            allMetrics.map {
+                HealthScore.Reading(
+                    parameterId: $0.parameterId,
+                    rangeFlag: $0.rangeFlag,
+                    recordedAt: $0.recordedAt,
+                    status: $0.readingStatus
+                )
+            }
+        )
+    }
+
+    var healthScore: Int? {
+        healthScoreResult.total
     }
 
     var hasPendingUploads: Bool {
@@ -183,54 +191,6 @@ final class HealthFolioAppModel: ObservableObject {
         latestMetrics.filter { $0.status != .normal }
     }
 
-    var healthScoreReasons: [String] {
-        if records.isEmpty {
-            return ["No reports have been uploaded for \(activeProfileName) yet."]
-        }
-
-        var reasons: [String] = []
-        if !flaggedMetrics.isEmpty {
-            let names = flaggedMetrics.prefix(3).map(\.name).joined(separator: ", ")
-            reasons.append("\(flaggedMetrics.count) marker\(flaggedMetrics.count == 1 ? "" : "s") need review: \(names).")
-        }
-        if readyCount < records.count {
-            reasons.append("\(records.count - readyCount) report\(records.count - readyCount == 1 ? "" : "s") are still reading or failed.")
-        }
-        let lowTrustCount = records.count { $0.trust > 0 && $0.trust < 70 }
-        if lowTrustCount > 0 {
-            reasons.append("\(lowTrustCount) report\(lowTrustCount == 1 ? "" : "s") have low OCR confidence.")
-        }
-        if latestMetrics.count < 6 {
-            reasons.append("Marker coverage is thin; upload recent blood work or vitals for a stronger score.")
-        }
-        if let latest = records.map(\.sourceDate).max(),
-           Calendar.current.dateComponents([.day], from: latest, to: Date.now).day ?? 0 > 180 {
-            reasons.append("The newest report is over 6 months old.")
-        }
-        return reasons.isEmpty ? ["Available records look consistent, with enough readable markers for a strong record signal."] : reasons
-    }
-
-    var healthScoreGaps: [String] {
-        if records.isEmpty {
-            return ["Add blood reports, prescriptions, imaging, and other reports to build a complete baseline."]
-        }
-
-        var gaps: [String] = []
-        if !records.contains(where: { $0.category == .labReport }) {
-            gaps.append("No blood report is attached.")
-        }
-        if !records.contains(where: { $0.category == .prescription }) && medicineReminderCount == 0 {
-            gaps.append("No prescription or medicine schedule is recorded.")
-        }
-        if latestMetrics.count < 10 {
-            gaps.append("Only \(latestMetrics.count) unique marker\(latestMetrics.count == 1 ? "" : "s") are available.")
-        }
-        if flaggedMetrics.isEmpty {
-            gaps.append("No active marker flags; keep adding reports to maintain trend history.")
-        }
-        return gaps
-    }
-
     var chronologicalAge: Int? {
         guard let dateOfBirth = ProfileFieldPolicy.displayedDateOfBirth(profile.dateOfBirth) else { return nil }
         return Calendar.current.dateComponents([.year], from: dateOfBirth, to: Date.now).year
@@ -242,12 +202,14 @@ final class HealthFolioAppModel: ObservableObject {
         let trustPenalty = records.contains { $0.trust > 0 && $0.trust < 70 } ? 2 : 0
         let coverageAdjustment = latestMetrics.count >= 12 ? -2 : (latestMetrics.count < 6 ? 3 : 0)
         let scoreAdjustment: Int
-        if healthScore >= 85 {
+        if let healthScore, healthScore >= 85 {
             scoreAdjustment = -3
-        } else if healthScore >= 70 {
+        } else if let healthScore, healthScore >= 70 {
             scoreAdjustment = 0
-        } else {
+        } else if let healthScore {
             scoreAdjustment = min(8, (70 - healthScore) / 5)
+        } else {
+            scoreAdjustment = 0
         }
         return max(0, chronologicalAge + flagPenalty + trustPenalty + coverageAdjustment + scoreAdjustment)
     }
@@ -2089,15 +2051,20 @@ final class HealthFolioAppModel: ObservableObject {
         }
 
         if AssistantQuestionPolicy.containsAnyTerm(["score", "readiness", "health score"], in: lower) {
-            let ageCopy = chronologicalAge.map { "Current age: \($0)." } ?? ""
+            let result = healthScoreResult
+            if let score = result.total {
+                return (
+                    ([
+                        "Health score is \(score)/100 for \(activeProfileName).",
+                        "\(result.inRangeLatest) of \(result.rangedLatest) latest markers are in range.",
+                        result.recencyFactor < 1 ? "\(result.recencyLabel), so the score is adjusted slightly." : "",
+                        "This is not a diagnosis or medical risk score."
+                    ].filter { !$0.isEmpty }).joined(separator: " "),
+                    []
+                )
+            }
             return (
-                ([
-                    "Health score is \(healthScore)/100 for \(activeProfileName).",
-                    ageCopy,
-                    "Why: \(healthScoreReasons.prefix(3).joined(separator: " "))",
-                    healthScoreGaps.isEmpty ? "" : "Gaps: \(healthScoreGaps.prefix(3).joined(separator: " "))",
-                    "This is a records-readiness view, not a diagnosis."
-                ].filter { !$0.isEmpty }).joined(separator: " "),
+                "Not enough data yet. The score appears once \(activeProfileName) has at least one marker result with a reference range. It is not a diagnosis or medical risk score.",
                 []
             )
         }

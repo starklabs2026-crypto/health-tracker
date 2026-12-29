@@ -1608,7 +1608,9 @@ actor NativeSupabaseAPI {
             referenceLow: range?.min,
             referenceHigh: range?.max,
             panel: reference?.panel,
-            recordedAt: parseDate(reading.recordedAt) ?? Date.now
+            recordedAt: parseDate(reading.recordedAt) ?? Date.now,
+            rangeFlag: reading.rangeFlag,
+            readingStatus: reading.status
         )
     }
 
@@ -2197,6 +2199,7 @@ private struct ParameterReadingRow: Decodable {
     let recordedAt: String?
     let confidenceScore: Double?
     let rangeFlag: String?
+    let status: String?
 }
 
 private struct ParameterCatalogRow: Decodable {
